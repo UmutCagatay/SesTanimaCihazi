@@ -1,0 +1,45 @@
+# ============================================================
+# .gitignore — Ses Taniyan Cihaz
+# Bu depo PUBLIC: sadece kod ve kodun belgeleri girer.
+# Ses kayitlari, veri setleri, kisisel notlar depo DISINDA tutulur.
+# Asagidaki kurallar, yanlislikla iceri kopyalanirsa diye emniyet agi.
+# ============================================================
+
+# --- Ses dosyalari (kisisel kayitlar / veri setleri) — HICBIRI girmez ---
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+kayitlar/
+Kayitlar/
+veri/
+
+# --- Edge Impulse disa aktarimlari (Arduino library .zip) ---
+# Studio'dan her zaman yeniden alinabilir.
+*.zip
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# --- Arduino / derleme ciktilari ---
+build/
+*.bin
+*.elf
+*.map
+
+# --- Editor / isletim sistemi ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.tmp
+~$*
+
+# --- Gizli bilgiler (API anahtari vb.) ---
+.env
+*.key

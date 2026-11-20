@@ -1,0 +1,11 @@
+# Metin dosyalarinda satir sonlarini git yonetsin (Windows CRLF <-> depo LF)
+* text=auto
+
+# Ikili dosyalar: git icerigine dokunmasin, fark (diff) gostermeye calismasin
+*.wav  binary
+*.png  binary
+*.jpg  binary
+*.pdf  binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
