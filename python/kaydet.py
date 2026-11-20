@@ -13,19 +13,28 @@ BLOK = 512        # ESP kodundaki BLOK ile AYNI olmali (paket basina ornek)
 SYNC = b"\xAA\x55"  # ESP kodundaki paket baslangic isareti
 PAKET = BLOK * 2    # paketteki ses byte'i (16-bit = 2 byte/ornek)
 
+# --- kayit klasoru ---
+# Ses kayitlari kisisel veridir ve depoya GIRMEZ: depo klasorunun DISINDA,
+# bir ust klasordeki Kayitlar/yeni/ icine yazilir (depo/../Kayitlar/yeni).
+# Script hangi klasorden calistirilirsa calistirilsin yer degismez.
+# Baska bir yere kaydetmek icin sadece bu satiri degistir.
+KLASOR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                       "..", "..", "Kayitlar", "yeni"))
+os.makedirs(KLASOR, exist_ok=True)
+
 # --- dosya adi ---
 # Etiketli kullanim:  python kaydet.py g02_alkis   -> kayit_g02_alkis.wav
 # Etiketsiz kullanim: python kaydet.py             -> kayit_1.wav, kayit_2.wav ...
 etiket = sys.argv[1] if len(sys.argv) > 1 else ""
 if etiket:
-    dosya = f"kayit_{etiket}.wav"
+    dosya = os.path.join(KLASOR, f"kayit_{etiket}.wav")
     if os.path.exists(dosya):
         raise SystemExit(f"{dosya} zaten var, baska bir etiket ver (eskisinin uzerine yazilmasin).")
 else:
     i = 1
-    while os.path.exists(f"kayit_{i}.wav"):
+    while os.path.exists(os.path.join(KLASOR, f"kayit_{i}.wav")):
         i += 1
-    dosya = f"kayit_{i}.wav"
+    dosya = os.path.join(KLASOR, f"kayit_{i}.wav")
 
 ser = serial.Serial(PORT, BAUD, timeout=1)
 ser.reset_input_buffer()
