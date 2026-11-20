@@ -8,6 +8,7 @@
 #   DC     : 100 ms'lik dilimlerin ortalamasi (~0 olmali; acilis kaymasi varsa buyur).
 #   seviye : tepe / RMS ve en sessiz / en yuksek 100 ms dilimi, dBFS cinsinden.
 import array
+import glob
 import math
 import sys
 import wave
@@ -54,6 +55,10 @@ def analiz(yol):
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit("Kullanim: python analiz.py dosya1.wav [dosya2.wav ...]")
-    for yol in sys.argv[1:]:
+    # Windows komut satiri *.wav'i kendisi acmaz; joker karakteri burada aciyoruz.
+    yollar = []
+    for arg in sys.argv[1:]:
+        yollar += sorted(glob.glob(arg)) or [arg]
+    for yol in yollar:
         print(f"=== {yol}")
         analiz(yol)
