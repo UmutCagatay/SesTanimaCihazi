@@ -1,34 +1,75 @@
 import os
+import sys
+import time
 import wave
 
 import serial
 
-PORT = "COM5"  # kendi portun
-BAUD = 460800  # ESP koduyla AYNI olmali
-SANIYE = 5  # kac saniye kaydedecek
+PORT = "COM5"     # kendi portun
+BAUD = 460800     # ESP koduyla AYNI olmali
+SANIYE = 5        # kac saniye kaydedecek
 RATE = 16000
+BLOK = 512        # ESP kodundaki BLOK ile AYNI olmali (paket basina ornek)
+SYNC = b"\xAA\x55"  # ESP kodundaki paket baslangic isareti
+PAKET = BLOK * 2    # paketteki ses byte'i (16-bit = 2 byte/ornek)
 
-# --- bos siradaki dosya adini bul ---
-i = 1
-while os.path.exists(f"kayit_{i}.wav"):
-    i += 1
-dosya = f"kayit_{i}.wav"
+# --- dosya adi ---
+# Etiketli kullanim:  python kaydet.py g02_alkis   -> kayit_g02_alkis.wav
+# Etiketsiz kullanim: python kaydet.py             -> kayit_1.wav, kayit_2.wav ...
+etiket = sys.argv[1] if len(sys.argv) > 1 else ""
+if etiket:
+    dosya = f"kayit_{etiket}.wav"
+    if os.path.exists(dosya):
+        raise SystemExit(f"{dosya} zaten var, baska bir etiket ver (eskisinin uzerine yazilmasin).")
+else:
+    i = 1
+    while os.path.exists(f"kayit_{i}.wav"):
+        i += 1
+    dosya = f"kayit_{i}.wav"
 
-ser = serial.Serial(PORT, BAUD, timeout=2)
+ser = serial.Serial(PORT, BAUD, timeout=1)
 ser.reset_input_buffer()
 print(f"{SANIYE} saniye kayit basliyor -> {dosya} - KONUS/ALKISLA...")
 
-hedef = RATE * 2 * SANIYE  # 16-bit = ornek basina 2 byte
-data = bytearray()
-while len(data) < hedef:
-    data += ser.read(hedef - len(data))
+hedef = RATE * 2 * SANIYE
+buf = bytearray()
+ses = bytearray()
+ilk = True        # ilk paketten onceki kirpintilar beklenen bir durum, sayilmaz
+atlanan = 0       # akis ortasinda kaybolan byte (0 olmali)
+bas = time.time()
+
+while len(ses) < hedef:
+    buf += ser.read(4096)
+    if ilk and time.time() - bas > 3:
+        ser.close()
+        raise SystemExit("Isaret bulunamadi. ESP'ye isaretli yeni kodu yukledin mi? BAUD ayni mi?")
+    while True:
+        k = buf.find(SYNC)
+        if k < 0:
+            del buf[:-1]          # son byte isaretin ilk yarisi olabilir, tut
+            break
+        if len(buf) < k + 2 + PAKET + 2:
+            break                 # paket + sonraki isaret henuz gelmedi, bekle
+        # Dogrulama: paketin hemen arkasinda bir sonraki isaret olmali.
+        # (0xAA 0x55 ses verisinin icinde tesadufen de gecebilir; bu kontrol onu eler.)
+        if buf[k + 2 + PAKET:k + 4 + PAKET] == SYNC:
+            if not ilk:
+                atlanan += k
+            ilk = False
+            ses += buf[k + 2:k + 2 + PAKET]
+            del buf[:k + 2 + PAKET]
+        else:
+            del buf[:k + 1]       # sahte isaret, bir byte ilerle
 
 ser.close()
+ses = ses[:hedef]
 
 with wave.open(dosya, "wb") as w:
     w.setnchannels(1)
     w.setsampwidth(2)
     w.setframerate(RATE)
-    w.writeframes(bytes(data))
+    w.writeframes(bytes(ses))
 
 print(f"Bitti -> {dosya} olustu")
+if atlanan:
+    print(f"UYARI: akis ortasinda {atlanan} byte kayboldu (veri kaybi var).")
