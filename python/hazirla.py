@@ -1,0 +1,121 @@
+"""Butun kaynaklari Edge Impulse'a yuklenecek 1 sn'lik parcalara donusturur.
+
+Kullanim:  python hazirla.py          (once: pip install numpy soundfile soxr)
+Cikti:     C:\\Projeler\\Tasarim\\Veri\\hazir\\train\\<sinif>.<kaynak>.<no>.wav
+           C:\\Projeler\\Tasarim\\Veri\\hazir\\test\\...
+           C:\\Projeler\\Tasarim\\Veri\\hazir\\ozet.csv
+Dosya adinin ilk kismi (ilk noktaya kadar) = etiket -> Edge Impulse adi okuyup etiketler.
+
+Her kaynak dosya icin:
+ (Uretilen/sentetik alarm sesleri 26 Kasim'da cikarildi: gercekci degildi.)
+ 1. Oku -> mono -> 16 kHz (soxr, dogru suzgecle)
+ 2. Seviye: hazir klipler bizim kisik kayitlarimiza yaklastirilir (tepe -30..-10 dBFS, rastgele).
+    Kendi kayitlarimiz (Kayitlar\\noise_floor) oldugu gibi kalir.
+ 3. 1 sn pencere, 0,5 sn kaydirma. Hedef seslerde SESSIZ pencereler atilir
+    (pencere enerjisi, dosyanin en guclu penceresinden 20 dB'den fazla dusukse).
+    Arka planda hepsi kalir.
+ 4. Egitim/test bolmesi KAYIT bazinda: ayni kaynagin butun parcalari ayni tarafa (%80 / %20).
+    ESC-50 ve FSD50K ayni Freesound kaydini iceriyorsa ikisi de ayni tarafa duser.
+"""
+import csv, hashlib, zlib
+from pathlib import Path
+import numpy as np, soundfile as sf, soxr
+
+FS = 16000
+PENCERE, ADIM = FS, FS // 2
+SESSIZ_DB = 20          # en guclu pencereden bu kadar dusuk pencere "sessiz" sayilir
+TEPE_ARALIK = (-30, -10)
+TASARIM = Path(__file__).resolve().parents[2]
+VERI = TASARIM / "Veri"
+# --- DENEME (26 Kasim 2026): bol siniflarda ortusmeyi kaldirarak dengeleme ---
+# v1 (Veri\hazir): butun siniflar 0,5 sn kaydirma -> arka plan alarmin ~6 kati.
+# v2 (Veri\hazir_v2): bol siniflar 1 sn kaydirma (ortusme yok), az siniflar 0,5 sn -> fark ~3 kat.
+# GERI DONUS: SURUM = "hazir" ve ADIM_SINIF = {} yap (v1 klasoru zaten duruyor).
+SURUM = "hazir_v2"
+ADIM_SINIF = {"arka_plan": FS, "siren": FS, "kapi_calma": FS}   # digerleri ADIM (0,5 sn)
+CIKTI = VERI / SURUM
+
+ESC50_SINIF = {
+    "door_wood_knock": "kapi_calma",
+    "siren": "siren",
+    # arka plan: sade bir ev sesi secimi
+    "footsteps": "arka_plan", "keyboard_typing": "arka_plan", "vacuum_cleaner": "arka_plan",
+    "washing_machine": "arka_plan", "pouring_water": "arka_plan", "clock_tick": "arka_plan",
+    "laughing": "arka_plan", "coughing": "arka_plan", "door_wood_creaks": "arka_plan",
+    "toilet_flush": "arka_plan", "brushing_teeth": "arka_plan", "can_opening": "arka_plan",
+}
+HEDEF = {"kapi_calma", "siren", "kapi_zili", "alarm"}
+
+def kaynaklari_topla():
+    """(dosya, sinif, kaynak_anahtari, kendi_kaydimiz_mi) listesi"""
+    l = []
+    esc = VERI / "ESC-50-master"
+    for s in csv.DictReader(open(esc / "meta" / "esc50.csv", encoding="utf-8")):
+        if s["category"] in ESC50_SINIF:
+            l.append((esc / "audio" / s["filename"], ESC50_SINIF[s["category"]], f"fs{s['src_file']}", False))
+    for p in sorted((VERI / "FSD50K_secim").glob("*/*.mp3")):
+        l.append((p, p.parent.name, f"fs{p.stem}", False))
+    for p in sorted((VERI / "freesound_alarm").glob("*.mp3")):     # gercek alarm kayitlari
+        l.append((p, "alarm", f"fs{p.stem}", False))
+    for p in sorted((TASARIM / "Kayitlar" / "noise_floor").glob("*.wav")):
+        sinif = "kapi_calma" if "kapi_calma" in p.stem else "arka_plan"
+        l.append((p, sinif, f"kendi_{p.stem}", True))
+    return l
+
+def bolum(anahtar):
+    return "test" if zlib.crc32(anahtar.encode()) % 5 == 0 else "train"
+
+def oku_16k(p):
+    x, sr = sf.read(str(p), dtype="float32", always_2d=True)
+    x = x.mean(axis=1)
+    if sr != FS:
+        x = soxr.resample(x, sr, FS, quality="HQ")
+    return x.astype(np.float32)
+
+def main():
+    for b in ("train", "test"):
+        (CIKTI / b).mkdir(parents=True, exist_ok=True)
+    kaynaklar = kaynaklari_topla()
+    print("Kaynak dosya:", len(kaynaklar))
+    ozet = {}
+    hatalar = 0
+    for i, (p, sinif, anahtar, kendi) in enumerate(kaynaklar, 1):
+        try:
+            x = oku_16k(p)
+        except Exception as e:
+            hatalar += 1
+            print(f"  okunamadi: {p.name} ({e})")
+            continue
+        if len(x) < PENCERE:                                  # 1 sn'den kisa -> sona sessizlik ekle
+            x = np.pad(x, (0, PENCERE - len(x)))
+        tepe = np.max(np.abs(x))
+        if tepe < 1e-6:
+            continue
+        if not kendi:                                         # seviyeyi bizim kayitlara yaklastir
+            rng = np.random.default_rng(zlib.crc32(anahtar.encode() + p.name.encode()))
+            x = x / tepe * 10 ** (rng.uniform(*TEPE_ARALIK) / 20)
+        bas = range(0, len(x) - PENCERE + 1, ADIM_SINIF.get(sinif, ADIM))
+        rms = np.array([np.sqrt(np.mean(x[b:b + PENCERE] ** 2)) + 1e-12 for b in bas])
+        db = 20 * np.log10(rms)
+        tut = db >= db.max() - SESSIZ_DB if sinif in HEDEF else np.ones(len(rms), bool)
+        b_ = bolum(anahtar)
+        for n, (b, ok) in enumerate(zip(bas, tut)):
+            if not ok:
+                continue
+            parca = np.clip(x[b:b + PENCERE], -1, 1)
+            if not np.any(parca):            # tamamen sifir (dijital sessizlik): bizim mikrofon
+                continue                     # hic boyle ses uretmez; Edge Impulse de kopyalari reddeder
+            sf.write(str(CIKTI / b_ / f"{sinif}.{anahtar}_{p.stem}.{n:03d}.wav"), parca, FS, subtype="PCM_16")
+            ozet[(sinif, b_)] = ozet.get((sinif, b_), 0) + 1
+        if i % 200 == 0:
+            print(f"{i}/{len(kaynaklar)}")
+    with open(CIKTI / "ozet.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f); w.writerow(["sinif", "bolum", "parca_1sn"])
+        for k in sorted(ozet): w.writerow([*k, ozet[k]])
+    print(f"\nBitti (okunamayan: {hatalar}) -> {CIKTI}. 1 sn'lik parca sayilari:")
+    for s in sorted({k[0] for k in ozet}):
+        tr, te = ozet.get((s, "train"), 0), ozet.get((s, "test"), 0)
+        print(f"  {s:11s} train={tr:5d}  test={te:4d}  (~{(tr + te) * ADIM_SINIF.get(s, ADIM) / FS / 60:.1f} dk ozgun ses)")
+
+if __name__ == "__main__":
+    main()
