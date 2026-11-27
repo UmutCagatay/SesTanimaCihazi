@@ -16,6 +16,12 @@ Her kaynak dosya icin:
     Arka planda hepsi kalir.
  4. Egitim/test bolmesi KAYIT bazinda: ayni kaynagin butun parcalari ayni tarafa (%80 / %20).
     ESC-50 ve FSD50K ayni Freesound kaydini iceriyorsa ikisi de ayni tarafa duser.
+
+v3 (27 Kasim 2026, Dokuman v2.3):
+ - SIREN YOK: siren sinifi cikarildi, verisi hicbir sinifa girmez (ESC-50 siren + FSD50K_secim\\siren atlanir).
+ - Alarm bolmesi ELLE: ayni cihazin "kardes" kayitlari (ayni dedektorun farkli mesafe/oda kayitlari)
+   ayni tarafa; test icin cesitli (T3 dedektor, gurultulu mutfak/ic mekan, korna, sirenimsi) ~%25 kayit.
+ - Cikti yeni klasore (hazir_v3); v2 karsilastirma icin duruyor.
 """
 import csv, hashlib, zlib
 from pathlib import Path
@@ -31,20 +37,30 @@ VERI = TASARIM / "Veri"
 # v1 (Veri\hazir): butun siniflar 0,5 sn kaydirma -> arka plan alarmin ~6 kati.
 # v2 (Veri\hazir_v2): bol siniflar 1 sn kaydirma (ortusme yok), az siniflar 0,5 sn -> fark ~3 kat.
 # GERI DONUS: SURUM = "hazir" ve ADIM_SINIF = {} yap (v1 klasoru zaten duruyor).
-SURUM = "hazir_v2"
-ADIM_SINIF = {"arka_plan": FS, "siren": FS, "kapi_calma": FS}   # digerleri ADIM (0,5 sn)
+SURUM = "hazir_v3"
+ADIM_SINIF = {"arka_plan": FS, "kapi_calma": FS}   # digerleri ADIM (0,5 sn)
 CIKTI = VERI / SURUM
 
 ESC50_SINIF = {
     "door_wood_knock": "kapi_calma",
-    "siren": "siren",
     # arka plan: sade bir ev sesi secimi
     "footsteps": "arka_plan", "keyboard_typing": "arka_plan", "vacuum_cleaner": "arka_plan",
     "washing_machine": "arka_plan", "pouring_water": "arka_plan", "clock_tick": "arka_plan",
     "laughing": "arka_plan", "coughing": "arka_plan", "door_wood_creaks": "arka_plan",
     "toilet_flush": "arka_plan", "brushing_teeth": "arka_plan", "can_opening": "arka_plan",
 }
-HEDEF = {"kapi_calma", "siren", "kapi_zili", "alarm"}
+HEDEF = {"kapi_calma", "kapi_zili", "alarm"}
+ATLA_KLASOR = {"siren"}                       # v2.2: siren verisi tamamen kenarda
+
+# Alarm: ayni cihazin kardes kayitlari -> ortak anahtar (ayni tarafa duser)
+ALARM_AILE = {"369847": "aile_spl_dedektor", "369848": "aile_spl_dedektor",
+              "608737": "aile_ladako", "608738": "aile_ladako", "608739": "aile_ladako",
+              "856775": "aile_firstalert", "856776": "aile_firstalert", "856778": "aile_firstalert",
+              "874697": "aile_panel", "874698": "aile_panel"}
+# Alarm test tarafi (elle, cesitli): T3 dedektor (2 perspektif), gurultulu mutfak, FSD50K T3,
+# korna (System Sensor), sirenimsi (404161), gurultulu ic mekan, 4 kHz bip, hizli bip
+ALARM_TEST = {"aile_spl_dedektor", "464659", "666761", "182401", "736926", "404161",
+              "804505", "827736", "170944"}
 
 def kaynaklari_topla():
     """(dosya, sinif, kaynak_anahtari, kendi_kaydimiz_mi) listesi"""
@@ -54,15 +70,20 @@ def kaynaklari_topla():
         if s["category"] in ESC50_SINIF:
             l.append((esc / "audio" / s["filename"], ESC50_SINIF[s["category"]], f"fs{s['src_file']}", False))
     for p in sorted((VERI / "FSD50K_secim").glob("*/*.mp3")):
-        l.append((p, p.parent.name, f"fs{p.stem}", False))
+        if p.parent.name in ATLA_KLASOR:
+            continue
+        anahtar = ALARM_AILE.get(p.stem, f"fs{p.stem}") if p.parent.name == "alarm" else f"fs{p.stem}"
+        l.append((p, p.parent.name, anahtar, False))
     for p in sorted((VERI / "freesound_alarm").glob("*.mp3")):     # gercek alarm kayitlari
-        l.append((p, "alarm", f"fs{p.stem}", False))
+        l.append((p, "alarm", ALARM_AILE.get(p.stem, f"fs{p.stem}"), False))
     for p in sorted((TASARIM / "Kayitlar" / "noise_floor").glob("*.wav")):
         sinif = "kapi_calma" if "kapi_calma" in p.stem else "arka_plan"
         l.append((p, sinif, f"kendi_{p.stem}", True))
     return l
 
-def bolum(anahtar):
+def bolum(anahtar, sinif=None):
+    if sinif == "alarm":                                   # alarm: elle secilmis test kumesi
+        return "test" if anahtar.removeprefix("fs") in ALARM_TEST else "train"
     return "test" if zlib.crc32(anahtar.encode()) % 5 == 0 else "train"
 
 def oku_16k(p):
@@ -98,7 +119,7 @@ def main():
         rms = np.array([np.sqrt(np.mean(x[b:b + PENCERE] ** 2)) + 1e-12 for b in bas])
         db = 20 * np.log10(rms)
         tut = db >= db.max() - SESSIZ_DB if sinif in HEDEF else np.ones(len(rms), bool)
-        b_ = bolum(anahtar)
+        b_ = bolum(anahtar, sinif)
         for n, (b, ok) in enumerate(zip(bas, tut)):
             if not ok:
                 continue

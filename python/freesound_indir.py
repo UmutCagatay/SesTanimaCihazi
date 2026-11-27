@@ -23,6 +23,19 @@ SECIM = {
     "alarm":      {"Fire_alarm"},
 }
 
+# Etiket temizliginde cikarilan klipler (27 Kasim 2026; dosyalari silindi) -> tekrar indirilmez
+CIKARILAN = {
+    # alarm: can, siren tipi, anons, efekt, okul zili
+    "128021", "165542", "210513", "22457", "25032", "270643", "316843", "323238", "393524",
+    "64073", "66973", "82797",
+    # kapi_zili: bisiklet zili, metro/asansor/saat/buzdolabi, dukkan kapisi zili, kopya (remix),
+    # kopek baskin, kirli/kotu kayitlar
+    "131989", "342654", "400695", "187306", "100634", "253982", "243607", "277510", "403213",
+    "426594", "196368", "196370", "196371", "196372", "196373", "196374", "196375", "196376",
+    "196377", "196378", "196379", "196380", "192761", "399092", "348322", "171755", "20285",
+    "77892", "332858", "31775", "88243", "418074", "110165",
+}
+
 def secilenleri_bul():
     dosyalar = [FSD / "FSD50K.ground_truth" / "dev.csv",
                 FSD / "FSD50K.ground_truth" / "eval.csv",
@@ -33,7 +46,7 @@ def secilenleri_bul():
         for satir in csv.DictReader(open(d, encoding="utf-8")):
             etiketler = set(satir["labels"].split(","))
             for sinif, hedef in SECIM.items():
-                if etiketler & hedef and satir["fname"] not in secim:
+                if etiketler & hedef and satir["fname"] not in secim and satir["fname"] not in CIKARILAN:
                     secim[satir["fname"]] = (sinif, satir["labels"])
     return secim
 

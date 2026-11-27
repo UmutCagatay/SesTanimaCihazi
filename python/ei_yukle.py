@@ -1,11 +1,13 @@
-"""hazir_v2 klasorundeki parcalari Edge Impulse projesine yukler (edge-impulse-uploader ile).
+"""Hazirlanmis parcalari (varsayilan: hazir_v3) Edge Impulse projesine yukler (edge-impulse-uploader ile).
 
 Neden bu betik: Windows'ta uploader "*.wav" kalibini kendisi acmiyor; binlerce dosya adi da
 tek komuta sigmiyor (cmd siniri ~8.000 karakter). Betik dosyalari klasorun icinden,
 sadece adlariyla ve 80'erli gruplar halinde uploader'a verir.
 
-Kullanim:  python ei_yukle.py
-- Proje API anahtari: C:\\Projeler\\Tasarim\\ei_anahtar.txt (tek satir, depo DISINDA)
+Kullanim:  python ei_yukle.py [klasor] [anahtar_dosyasi]
+           varsayilan: hazir_v3  ei_anahtar_model2.txt   (SesTanima-Model2 projesi, 3 sinif + arka plan)
+           eski proje: python ei_yukle.py hazir_v2 ei_anahtar.txt  (SesTanima-Model1)
+- Proje API anahtari: C:\\Projeler\\Tasarim\\<anahtar_dosyasi> (tek satir, depo DISINDA)
   (Studio -> proje -> Dashboard -> Keys). Anahtar hangi projeninse oraya yuklenir.
 - Etiket dosya adinin ilk kismindan okunur (alarm.xxx.wav -> alarm).
 - Yarida kalirsa tekrar calistir: uploader ayni dosyayi ikinci kez yuklemez.
@@ -14,11 +16,12 @@ import shutil, subprocess, sys
 from pathlib import Path
 
 TASARIM = Path(__file__).resolve().parents[2]
-KLASOR = TASARIM / "Veri" / "hazir_v2"
-ANAHTAR = (TASARIM / "ei_anahtar.txt").read_text(encoding="utf-8").strip()
+KLASOR = TASARIM / "Veri" / (sys.argv[1] if len(sys.argv) > 1 else "hazir_v3")
+ANAHTAR = (TASARIM / (sys.argv[2] if len(sys.argv) > 2 else "ei_anahtar_model2.txt")).read_text(encoding="utf-8").strip()
 GRUP = 80     # Windows cmd satir siniri ~8.000 karakter -> kisa adlar + kucuk grup
 
 def main():
+    print("Klasor:", KLASOR)
     uploader = shutil.which("edge-impulse-uploader")
     if not uploader:
         sys.exit("edge-impulse-uploader bulunamadi (npm ile kurulu olmali).")
