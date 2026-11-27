@@ -14,6 +14,8 @@
 kayitlar/
 Kayitlar/
 veri/
+Veri/
+hazir*/
 
 # --- Edge Impulse disa aktarimlari (Arduino library .zip) ---
 # Studio'dan her zaman yeniden alinabilir.
@@ -43,3 +45,4 @@ desktop.ini
 # --- Gizli bilgiler (API anahtari vb.) ---
 .env
 *.key
+*anahtar*.txt
