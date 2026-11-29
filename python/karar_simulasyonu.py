@@ -1,7 +1,12 @@
-"""Karar katmani simulasyonu (Dokuman v2.9, Bolum 5 - sureye dayali yukseltme).
+"""Karar katmani simulasyonu (Dokuman v2.12, Bolum 5 - sureye dayali yukseltme).
 
 Girdi : Veri/test_tahminleri_model2.csv  (ei_test_tahminleri.py ciktisi; pencere olasiliklari)
 Cikti : ekrana + Olcumler/karar_simulasyonu_<surum>.txt
+
+v2 (Dokuman v2.12): (1) kayitlarin onune DOLGU kadar sessiz pencere eklenir (cihaz surekli calisir;
+v1'de 8 pencere dolmadan blok sayilmiyordu -> ALARM yapay olarak gec ve ses sonrasi uzama gorunmuyordu),
+zamanlar sesin basindan olculur; (2) ALARM = suruyor art arda N_YUKSELT pencere VE algilama su an dogru.
+Kurallar esp/cihaz/karar.h ile ayni (dogrulama: python/karar_dogrula.py).
 
 Zaman izgarasi 0,5 sn (cihazin pencere adimi). Arka plan ve kapi calma parcalari 1 sn adimla
 hazirlandigi icin her tahmin iki 0,5 sn dilime yayilir (yaklasim). Atilan sessiz parcalar
@@ -12,16 +17,18 @@ Kurallar (parametreler sesin dogasindan turetildi, test sonucuna gore ayarlanmad
   algilama    : son N_ALGI dilimin en az K_ALGI'si ton  -> titresim + etiket (alarm/zil cogunlugu)
   kapi uyarisi: son N_ALGI dilimin en az K_ALGI'si p_kapi >= ESIK
   suruyor(i)  : son N_BLOK dilimin (4 sn) en az K_BLOK'u ton
-  ALARM       : suruyor, son T_YUKSELT sn boyunca kesintisiz (4 sn'lik bloklarin tamami) saglandi
+  ALARM (v2)  : suruyor art arda N_YUKSELT = T_YUKSELT/ADIM - (K_BLOK - K_ALGI) = 14 pencere VE algilama dogru
 """
 import csv, math, os, sys, collections
 
-SURUM = "v1"
+SURUM = "v2"
 ADIM = 0.5
 ESIK = 0.5
 N_ALGI, K_ALGI = 3, 2          # 1,5 sn icinde 2 pencere
 N_BLOK, K_BLOK = 8, 4          # 4 sn (bir T3 cevrimi) icinde 4 pencere
 T_YUKSELT = 8.0                # sn
+N_YUKSELT = int(T_YUKSELT / ADIM) - (K_BLOK - K_ALGI)   # 14 pencere
+DOLGU = 10                     # kaydin onune eklenen sessiz pencere (v2)
 SINIF_ADIM = {"alarm": 0.5, "kapi_zili": 0.5, "arka_plan": 1.0, "kapi_calma": 1.0}
 
 KOK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -43,7 +50,7 @@ def izgara(etiket, parcalar):
     """Kaydi 0,5 sn dilimlere cevir."""
     tekrar = int(SINIF_ADIM[etiket] / ADIM)
     bos = {"alarm": 0, "arka_plan": 1, "kapi_calma": 0, "kapi_zili": 0}
-    dilim = []
+    dilim = [bos] * DOLGU
     for i in range(max(parcalar) + 1):
         dilim += [parcalar.get(i, bos)] * tekrar
     return dilim
@@ -52,21 +59,22 @@ def simule(dilim):
     ton = [p["alarm"] + p["kapi_zili"] >= ESIK for p in dilim]
     kapi = [p["kapi_calma"] >= ESIK for p in dilim]
     sonuc = {"ton_uyari": None, "ilk_etiket": None, "kapi_uyari": None, "alarm_zamani": None}
-    blok_ok = []
+    ardisik = 0
+    t = lambda i: (i - DOLGU + 1) * ADIM + 0.5                 # sesin basindan; pencere sonu ~ tepki ani
     for i in range(len(dilim)):
         son = range(max(0, i - N_ALGI + 1), i + 1)
-        if sonuc["ton_uyari"] is None and sum(ton[j] for j in son) >= K_ALGI:
-            sonuc["ton_uyari"] = (i + 1) * ADIM + 0.5          # pencere sonu ~ tepki ani (yaklasik)
+        algi = sum(ton[j] for j in son) >= K_ALGI
+        if sonuc["ton_uyari"] is None and algi:
+            sonuc["ton_uyari"] = t(i)
             a = sum(dilim[j]["alarm"] for j in son); z = sum(dilim[j]["kapi_zili"] for j in son)
             sonuc["ilk_etiket"] = "ALARM" if a > z else "KAPI ZILI"
         if sonuc["kapi_uyari"] is None and sum(kapi[j] for j in son) >= K_ALGI:
-            sonuc["kapi_uyari"] = (i + 1) * ADIM + 0.5
+            sonuc["kapi_uyari"] = t(i)
         blok = ton[max(0, i - N_BLOK + 1): i + 1]
-        blok_ok.append(len(blok) == N_BLOK and sum(blok) >= K_BLOK)
-        gerek = int((T_YUKSELT - N_BLOK * ADIM) / ADIM) + 1     # 4 sn blok + 4 sn daha
-        if sonuc["alarm_zamani"] is None and i + 1 >= gerek and all(blok_ok[i - gerek + 1: i + 1]):
-            sonuc["alarm_zamani"] = (i + 1) * ADIM + 0.5
-    sonuc["sure"] = len(dilim) * ADIM + 0.5
+        ardisik = ardisik + 1 if (len(blok) == N_BLOK and sum(blok) >= K_BLOK) else 0
+        if sonuc["alarm_zamani"] is None and sonuc["ton_uyari"] is not None and algi and ardisik >= N_YUKSELT:
+            sonuc["alarm_zamani"] = t(i)
+    sonuc["sure"] = (len(dilim) - DOLGU) * ADIM + 0.5
     return sonuc
 
 def main():
@@ -74,7 +82,7 @@ def main():
     sat = []
     yaz = lambda s="": (print(s), sat.append(s))
     yaz(f"Karar katmani simulasyonu {SURUM} - temel model (SesTanima-Model2, impulse 1), test kumesi")
-    yaz(f"ESIK={ESIK} algilama {K_ALGI}/{N_ALGI} dilim, suruyor {K_BLOK}/{N_BLOK} dilim, T_YUKSELT={T_YUKSELT} sn, adim {ADIM} sn")
+    yaz(f"ESIK={ESIK} algilama {K_ALGI}/{N_ALGI} dilim, suruyor {K_BLOK}/{N_BLOK} dilim, ALARM: suruyor art arda {N_YUKSELT} dilim + algilama (T_YUKSELT={T_YUKSELT} sn), adim {ADIM} sn, onde {DOLGU} sessiz dilim; zamanlar sesin basindan")
     gruplar = collections.defaultdict(list)
     for (etiket, kayit), parcalar in sorted(d.items()):
         gruplar[etiket].append((kayit, simule(izgara(etiket, parcalar))))

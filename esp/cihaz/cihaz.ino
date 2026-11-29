@@ -1,6 +1,7 @@
 // Faz 2 cihaz yazilimi (canli_test_2b iskeletinden)
 // Model: SesTanima-Model2, impulse 1 (temel, 1 sn), int8
-// Adim 1: sadece siniflandirma ciktisi (karar kurali, titresim, OLED sonraki adimlarda)
+// Adim 2: karar kurali (karar.h) -> seri ciktida ">>> UYARI / ALARM! / BITTI" satirlari
+//         (titresim ve OLED sonraki adimlarda)
 //
 // SUREKLI dinleme + kayan pencere ile siniflandirma
 //
@@ -19,6 +20,7 @@
 
 #include <SesTanima-Model2_inferencing.h>
 #include <ESP_I2S.h>
+#include "karar.h"   // karar katmani (Dokuman Bolum 5); bilgisayarda test: python/karar_dogrula.py
 
 I2SClass I2S;
 #define I2S_SCK 5
@@ -76,6 +78,11 @@ uint32_t atlanan = 0;      // model yetisemedigi icin atlanan pencere sayisi (0 
 uint32_t baslangicMs = 0;
 uint32_t baslangicOrnek = 0;
 
+karar_t karar;                     // karar katmani durumu
+int iAlarm = -1, iZil = -1, iKapi = -1;   // sinif indeksleri (ilk sonucta etiket adindan bulunur)
+
+static const char *tonAdi(uint8_t etiket) { return etiket == KR_ETIKET_ALARM ? "ALARM" : "KAPI ZILI"; }
+
 void setup() {
   Serial.begin(115200);
   delay(500);
@@ -96,6 +103,7 @@ void setup() {
   hedef = W;
   baslangicMs = millis();
   baslangicOrnek = yazilan;
+  kr_sifirla(&karar);
   Serial.println("Dinleniyor...");
 }
 
@@ -161,4 +169,30 @@ void loop() {
     ei_printf_float(sonuc.classification[i].value);
   }
   ei_printf("\n");
+
+  // 5) Karar katmani: sinif indekslerini bir kez etiket adindan bul (model degisirse sira kaymasin)
+  if (iAlarm < 0) {
+    for (size_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; i++) {
+      const char *ad = sonuc.classification[i].label;
+      if (!strcmp(ad, "alarm")) iAlarm = i;
+      else if (!strcmp(ad, "kapi_zili")) iZil = i;
+      else if (!strcmp(ad, "kapi_calma")) iKapi = i;
+    }
+    if (iAlarm < 0 || iZil < 0 || iKapi < 0) {
+      Serial.println("HATA: modelde alarm / kapi_zili / kapi_calma etiketleri bulunamadi");
+      while (true) delay(1000);
+    }
+  }
+  uint8_t oncekiEtiket = karar.etiket, oncekiYuk = karar.yukseltildi;
+  uint8_t olay = kr_adim(&karar, sonuc.classification[iAlarm].value,
+                         sonuc.classification[iZil].value, sonuc.classification[iKapi].value);
+  uint32_t no = karar.n - 1;   // bu pencerenin numarasi (0'dan)
+  if (olay & KR_OLAY_TON_BITTI)
+    Serial.printf(">>> BITTI: %s (%.1f sn)\n", oncekiYuk ? "ALARM!" : tonAdi(oncekiEtiket),
+                  (no - karar.tonBas) * KR_ADIM_MS / 1000.0f);
+  if (olay & KR_OLAY_KAPI_BITTI)
+    Serial.printf(">>> BITTI: KAPI (%.1f sn)\n", (no - karar.kapiBas) * KR_ADIM_MS / 1000.0f);
+  if (olay & KR_OLAY_TON_BASLADI) Serial.printf(">>> UYARI: %s\n", tonAdi(karar.etiket));
+  if (olay & KR_OLAY_YUKSELDI)    Serial.println(">>> ALARM!");
+  if (olay & KR_OLAY_KAPI_BASLADI) Serial.println(">>> UYARI: KAPI");
 }
