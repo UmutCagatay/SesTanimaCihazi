@@ -7,7 +7,7 @@ import serial
 
 PORT = "COM5"     # kendi portun
 BAUD = 460800     # ESP koduyla AYNI olmali
-SANIYE = 5        # kac saniye kaydedecek
+SANIYE = 5        # varsayilan sure (sn); ikinci arguman verilirse o kullanilir
 RATE = 16000
 BLOK = 512        # ESP kodundaki BLOK ile AYNI olmali (paket basina ornek)
 SYNC = b"\xAA\x55"  # ESP kodundaki paket baslangic isareti
@@ -25,7 +25,15 @@ os.makedirs(KLASOR, exist_ok=True)
 # --- dosya adi ---
 # Etiketli kullanim:  python kaydet.py g02_alkis   -> kayit_g02_alkis.wav
 # Etiketsiz kullanim: python kaydet.py             -> kayit_1.wav, kayit_2.wav ...
+# Sureli kullanim:    python kaydet.py sarj_takili 30  -> 30 sn kayit (varsayilan 5 sn)
 etiket = sys.argv[1] if len(sys.argv) > 1 else ""
+if len(sys.argv) > 2:
+    try:
+        SANIYE = float(sys.argv[2])
+    except ValueError:
+        raise SystemExit("Sure sayi olmali, ornek: python kaydet.py sarj_takili 30")
+    if not 0 < SANIYE <= 600:
+        raise SystemExit("Sure 0-600 sn arasinda olmali.")
 if etiket:
     dosya = os.path.join(KLASOR, f"kayit_{etiket}.wav")
     if os.path.exists(dosya):
@@ -40,7 +48,7 @@ ser = serial.Serial(PORT, BAUD, timeout=1)
 ser.reset_input_buffer()
 print(f"{SANIYE} saniye kayit basliyor -> {dosya} - KONUS/ALKISLA...")
 
-hedef = RATE * 2 * SANIYE
+hedef = int(RATE * SANIYE) * 2
 buf = bytearray()
 ses = bytearray()
 ilk = True        # ilk paketten onceki kirpintilar beklenen bir durum, sayilmaz
