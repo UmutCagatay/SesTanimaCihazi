@@ -1,4 +1,4 @@
-"""Butun kaynaklari Edge Impulse'a yuklenecek 1 sn'lik parcalara donusturur.
+"""Butun kaynaklari Edge Impulse'a yuklenecek 1 sn'lik (v4: 2 sn) parcalara donusturur.
 
 Kullanim:  python hazirla.py          (once: pip install numpy soundfile soxr)
 Cikti:     C:\\Projeler\\Tasarim\\Veri\\hazir\\train\\<sinif>.<kaynak>.<no>.wav
@@ -22,13 +22,17 @@ v3 (27 Kasim 2026, Dokuman v2.3):
  - Alarm bolmesi ELLE: ayni cihazin "kardes" kayitlari (ayni dedektorun farkli mesafe/oda kayitlari)
    ayni tarafa; test icin cesitli (T3 dedektor, gurultulu mutfak/ic mekan, korna, sirenimsi) ~%25 kayit.
  - Cikti yeni klasore (hazir_v3); v2 karsilastirma icin duruyor.
+
+v4 (27 Kasim 2026, Dokuman v2.6 - Deneme 2b):
+ - v3 ile ayni, tek fark PENCERE = 2 sn (alarmin zaman desenini gormek icin). Cikti hazir_v4.
+ - Dokuman v2.9: 2b kullanilmiyor -> varsayilan yine v3 (1 sn). v4 icin PENCERE ve SURUM satirlarini degistir.
 """
 import csv, hashlib, zlib
 from pathlib import Path
 import numpy as np, soundfile as sf, soxr
 
 FS = 16000
-PENCERE, ADIM = FS, FS // 2
+PENCERE, ADIM = FS, FS // 2       # v3 (kullanilan model): 1 sn. v4 (Deneme 2b, kullanilmiyor): PENCERE = 2 * FS
 SESSIZ_DB = 20          # en guclu pencereden bu kadar dusuk pencere "sessiz" sayilir
 TEPE_ARALIK = (-30, -10)
 TASARIM = Path(__file__).resolve().parents[2]
@@ -37,7 +41,7 @@ VERI = TASARIM / "Veri"
 # v1 (Veri\hazir): butun siniflar 0,5 sn kaydirma -> arka plan alarmin ~6 kati.
 # v2 (Veri\hazir_v2): bol siniflar 1 sn kaydirma (ortusme yok), az siniflar 0,5 sn -> fark ~3 kat.
 # GERI DONUS: SURUM = "hazir" ve ADIM_SINIF = {} yap (v1 klasoru zaten duruyor).
-SURUM = "hazir_v3"
+SURUM = "hazir_v3"   # v4 icin: SURUM = "hazir_v4" ve PENCERE = 2 * FS (Deneme 2b; Dokuman v2.9: kullanilmiyor)
 ADIM_SINIF = {"arka_plan": FS, "kapi_calma": FS}   # digerleri ADIM (0,5 sn)
 CIKTI = VERI / SURUM
 
@@ -107,7 +111,7 @@ def main():
             hatalar += 1
             print(f"  okunamadi: {p.name} ({e})")
             continue
-        if len(x) < PENCERE:                                  # 1 sn'den kisa -> sona sessizlik ekle
+        if len(x) < PENCERE:                                  # pencereden kisa -> sona sessizlik ekle
             x = np.pad(x, (0, PENCERE - len(x)))
         tepe = np.max(np.abs(x))
         if tepe < 1e-6:
@@ -131,9 +135,9 @@ def main():
         if i % 200 == 0:
             print(f"{i}/{len(kaynaklar)}")
     with open(CIKTI / "ozet.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f); w.writerow(["sinif", "bolum", "parca_1sn"])
+        w = csv.writer(f); w.writerow(["sinif", "bolum", f"parca_{PENCERE // FS}sn"])
         for k in sorted(ozet): w.writerow([*k, ozet[k]])
-    print(f"\nBitti (okunamayan: {hatalar}) -> {CIKTI}. 1 sn'lik parca sayilari:")
+    print(f"\nBitti (okunamayan: {hatalar}) -> {CIKTI}. {PENCERE // FS} sn'lik parca sayilari:")
     for s in sorted({k[0] for k in ozet}):
         tr, te = ozet.get((s, "train"), 0), ozet.get((s, "test"), 0)
         print(f"  {s:11s} train={tr:5d}  test={te:4d}  (~{(tr + te) * ADIM_SINIF.get(s, ADIM) / FS / 60:.1f} dk ozgun ses)")

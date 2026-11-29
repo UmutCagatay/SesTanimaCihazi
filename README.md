@@ -1,11 +1,14 @@
 # Ses Tanıyan Cihaz
 
 İşitme engelli / ağır işiten bireyler için kritik ev seslerini (yangın/duman alarmı,
-siren, kapı zili, kapı çalma) ESP32-S3 üzerinde, internete bağlanmadan tanıyıp
+kapı zili, kapı çalma) ESP32-S3 üzerinde, internete bağlanmadan tanıyıp
 titreşim + LED/OLED ile uyaran gömülü Edge AI (TinyML) cihazı. Lisans tasarım tezi.
 
-> Durum: geliştirme aşamasında. Ses kayıt zinciri ve sürekli dinleme iskeleti çalışıyor;
-> ilk model eğitildi (5 sınıf, test doğruluğu ~%70), iyileştiriliyor.
+> Durum: geliştirme aşamasında. Ses kayıt zinciri ve sürekli dinleme iskeleti çalışıyor.
+> Model: 3 sınıf + arka plan, 1 sn pencere (pencere bazında test doğruluğu %75,8).
+> Üstünde süreye dayalı bir karar katmanı var: ses duyulunca titreşim, ses ~8 sn sürerse
+> ekranda "ALARM" (alarm zilden farklı olarak susmaz). Simülasyonda test kümesindeki
+> 10 alarm kaydının 10'unda uyarı verildi. Sırada: modelin ve kuralın karta indirilmesi.
 
 ## Donanım
 - ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB PSRAM)
@@ -32,6 +35,10 @@ python/             Bilgisayar tarafı betikler
   freesound_ara.py    Freesound'da gerçek duman alarmı kayıtlarını arar/indirir
   hazirla.py        Bütün kaynakları 16 kHz, 1 sn'lik etiketli parçalara çevirir
   ei_yukle.py       Parçaları Edge Impulse projesine yükler
+  etiket_listesi.py FSD50K kliplerinin etiket kontrol listesi
+  ei_test_tahminleri.py  Edge Impulse test sonuçlarını (pencere olasılıkları) CSV'ye indirir
+  karar_simulasyonu.py   Karar katmanını (süreye dayalı yükseltme) test tahminleri üzerinde,
+                         kayıt (olay) bazında ölçer
 ```
 
 ## Ses kayıt zinciri
@@ -53,9 +60,11 @@ bir örneğin ortasından okumaya başlamasını (byte kayması) önler.
 Veri setleri ve anahtarlar depo **dışında**, bir üst klasörde (`../Veri/`, `../*_anahtar.txt`).
 1. ESC-50 ve FSD50K etiket dosyaları elle indirilir (`../Veri/ESC-50-master/`, `../Veri/FSD50K/`).
 2. `freesound_indir.py` ve `freesound_ara.py indir` — Freesound API anahtarı: `../freesound_anahtar.txt`.
-3. `hazirla.py` → `../Veri/hazir_v2/{train,test}/<etiket>.<kaynak>.<no>.wav`
+3. `hazirla.py` → `../Veri/hazir_v3/{train,test}/<etiket>.<kaynak>.<no>.wav`
    (16 kHz mono, seviye kayıtlarımıza yaklaştırılır, sessiz parçalar atılır, eğitim/test kayıt bazında).
-4. `ei_yukle.py` — Edge Impulse proje API anahtarı: `../ei_anahtar.txt`.
+4. `ei_yukle.py` — Edge Impulse proje API anahtarı: `../ei_anahtar_<proje>.txt`.
+5. Studio'da test (Classify all) → `ei_test_tahminleri.py` → `../Veri/test_tahminleri_<proje>.csv`
+   → `karar_simulasyonu.py` → `../Olcumler/karar_simulasyonu_<sürüm>.txt`.
 Kullanılan veri setleri: ESC-50 (Piczak, 2015), FSD50K (Fonseca vd., 2022), Freesound.org.
 
 ## Edge Impulse notu
