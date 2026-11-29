@@ -1,6 +1,6 @@
 """Butun kaynaklari Edge Impulse'a yuklenecek 1 sn'lik (v4: 2 sn) parcalara donusturur.
 
-Kullanim:  python hazirla.py          (once: pip install numpy soundfile soxr)
+Kullanim:  python hazirla.py          (once: pip install -r requirements.txt; v5'ten beri scipy de gerekli)
 Cikti:     C:\\Projeler\\Tasarim\\Veri\\hazir\\train\\<sinif>.<kaynak>.<no>.wav
            C:\\Projeler\\Tasarim\\Veri\\hazir\\test\\...
            C:\\Projeler\\Tasarim\\Veri\\hazir\\ozet.csv
@@ -26,22 +26,32 @@ v3 (27 Kasim 2026, Dokuman v2.3):
 v4 (27 Kasim 2026, Dokuman v2.6 - Deneme 2b):
  - v3 ile ayni, tek fark PENCERE = 2 sn (alarmin zaman desenini gormek icin). Cikti hazir_v4.
  - Dokuman v2.9: 2b kullanilmiyor -> varsayilan yine v3 (1 sn). v4 icin PENCERE ve SURUM satirlarini degistir.
+
+v5 (HAZIRLANIYOR - 30 Kasim 2026, Dokuman v2.13). Cikti hazir_v5; hazir_v3 (kullanilan model) duruyor.
+ - EKLENDI: 100 Hz yuksek geciren suzgec, cihazdakinin aynisi (esp/cihaz/hpf.h: 2. derece Butterworth,
+   RBJ biquad, Q = 1/sqrt(2)). Butun kaynaklara, 16 kHz'e donusumden sonra, seviye esitlemeden ONCE.
+   Kendi kayitlarimiz suzgecsiz alindigi icin onlara da uygulanir. HPF_HZ = 0 -> kapali (v3 ile ayni).
+ - SONRA EKLENECEK: kapi verisi temizligi (Veri\kapi_kontrol.csv), "kapi parcasinda vurus olmali" kurali,
+   cihazla hedefli kayitlar (seviye degismeden) + ayri cihaz test kumesi.
 """
 import csv, hashlib, zlib
 from pathlib import Path
 import numpy as np, soundfile as sf, soxr
+from scipy.signal import lfilter
 
 FS = 16000
 PENCERE, ADIM = FS, FS // 2       # v3 (kullanilan model): 1 sn. v4 (Deneme 2b, kullanilmiyor): PENCERE = 2 * FS
 SESSIZ_DB = 20          # en guclu pencereden bu kadar dusuk pencere "sessiz" sayilir
 TEPE_ARALIK = (-30, -10)
+HPF_HZ = 100            # v5: cihazla ayni yuksek geciren suzgec (0 = kapali)
 TASARIM = Path(__file__).resolve().parents[2]
 VERI = TASARIM / "Veri"
 # --- DENEME (26 Kasim 2026): bol siniflarda ortusmeyi kaldirarak dengeleme ---
 # v1 (Veri\hazir): butun siniflar 0,5 sn kaydirma -> arka plan alarmin ~6 kati.
 # v2 (Veri\hazir_v2): bol siniflar 1 sn kaydirma (ortusme yok), az siniflar 0,5 sn -> fark ~3 kat.
 # GERI DONUS: SURUM = "hazir" ve ADIM_SINIF = {} yap (v1 klasoru zaten duruyor).
-SURUM = "hazir_v3"   # v4 icin: SURUM = "hazir_v4" ve PENCERE = 2 * FS (Deneme 2b; Dokuman v2.9: kullanilmiyor)
+SURUM = "hazir_v5"   # v5 hazirlaniyor (Dokuman v2.13); kullanilan model hazir_v3 ile egitildi.
+# v3/v4 notu:   # v4 icin: SURUM = "hazir_v4" ve PENCERE = 2 * FS (Deneme 2b; Dokuman v2.9: kullanilmiyor)
 ADIM_SINIF = {"arka_plan": FS, "kapi_calma": FS}   # digerleri ADIM (0,5 sn)
 CIKTI = VERI / SURUM
 
@@ -90,6 +100,13 @@ def bolum(anahtar, sinif=None):
         return "test" if anahtar.removeprefix("fs") in ALARM_TEST else "train"
     return "test" if zlib.crc32(anahtar.encode()) % 5 == 0 else "train"
 
+def hpf_katsayi(fc, fs=FS):
+    """esp/cihaz/hpf.h ile AYNI formul (RBJ biquad, 2. derece Butterworth yuksek geciren)."""
+    w = 2 * np.pi * fc / fs; c = np.cos(w); al = np.sin(w) / (2 * np.sqrt(0.5)); a0 = 1 + al
+    b = np.array([(1 + c) / 2, -(1 + c), (1 + c) / 2]) / a0
+    a = np.array([1.0, -2 * c / a0, (1 - al) / a0])
+    return b, a
+
 def oku_16k(p):
     x, sr = sf.read(str(p), dtype="float32", always_2d=True)
     x = x.mean(axis=1)
@@ -111,6 +128,8 @@ def main():
             hatalar += 1
             print(f"  okunamadi: {p.name} ({e})")
             continue
+        if HPF_HZ > 0:                                        # v5: cihazla ayni suzgec, seviye esitlemeden once
+            x = lfilter(*hpf_katsayi(HPF_HZ), x).astype(np.float32)
         if len(x) < PENCERE:                                  # pencereden kisa -> sona sessizlik ekle
             x = np.pad(x, (0, PENCERE - len(x)))
         tepe = np.max(np.abs(x))

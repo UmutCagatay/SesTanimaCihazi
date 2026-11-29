@@ -46,3 +46,7 @@ desktop.ini
 .env
 *.key
 *anahtar*.txt
+
+# --- PC model calistirici (pc/Makefile) derleme ciktisi ---
+pc/ei_calistir
+pc/obj/

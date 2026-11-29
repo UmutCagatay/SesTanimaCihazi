@@ -1,6 +1,7 @@
 // Faz 2 cihaz yazilimi (canli_test_2b iskeletinden)
 // Model: SesTanima-Model2, impulse 1 (temel, 1 sn), int8
 // Adim 2: karar kurali (karar.h) -> seri ciktida ">>> UYARI / ALARM! / BITTI" satirlari
+// v2.13: kayit zincirinden sonra 100 Hz yuksek geciren suzgec (hpf.h)
 //         (titresim ve OLED sonraki adimlarda)
 //
 // SUREKLI dinleme + kayan pencere ile siniflandirma
@@ -14,6 +15,7 @@
 //
 // Kayit zinciri kayit_akisi.ino ile BIREBIR AYNI (egitim = kullanim kosulu):
 //   raw >> 11  ->  DC engelleyici  ->  x GAIN  ->  +-32767 kirp
+// Ardindan (yalniz cihazda, kayitlar suzgecsiz alinir):  ->  100 Hz yuksek geciren (hpf.h)  ->  +-32767 kirp
 //
 // Serial Monitor: 115200 baud. Ust kutuya bir sey yazip Enter'a basarsan
 // (ornek: "sessizlik", "hazir kayit") ciktiya ayirici etiket satiri basilir.
@@ -21,6 +23,7 @@
 #include <SesTanima-Model2_inferencing.h>
 #include <ESP_I2S.h>
 #include "karar.h"   // karar katmani (Dokuman Bolum 5); bilgisayarda test: python/karar_dogrula.py
+#include "hpf.h"     // yuksek geciren suzgec (Dokuman Bolum 12); PC calistirici ayni dosyayi kullanir
 
 I2SClass I2S;
 #define I2S_SCK 5
@@ -42,6 +45,7 @@ static volatile uint32_t yazilan = 0; // acilistan beri halkaya yazilan TOPLAM o
 
 // --- kayit zinciri (kayit_akisi ile ayni) ---
 float dc_x1 = 0.0f, dc_y1 = 0.0f;
+hpf_t hpf;   // setup()'ta hpf_kur ile kurulur
 float dcEngelle(int32_t x) {
   float y = (float)x - dc_x1 + DC_A * dc_y1;
   dc_x1 = (float)x;
@@ -55,7 +59,7 @@ int16_t ornekOku() {
   int32_t v = (int32_t)(y * GAIN);
   if (v > 32767) v = 32767;
   if (v < -32768) v = -32768;
-  return (int16_t)v;
+  return hpf_ornek(&hpf, (int16_t)v);   // kayit zinciri ciktisi -> suzgec
 }
 
 // --- Cekirdek 0: dinleyici gorev (hic durmaz) ---
@@ -90,6 +94,9 @@ void setup() {
   Serial.println("=== Faz 2 / cihaz: Model2 temel, W = 1 sn, S = 0.5 sn ===");
   ei_printf("Pencere: %d ornek, %d Hz, %d sinif\n",
             EI_CLASSIFIER_RAW_SAMPLE_COUNT, EI_CLASSIFIER_FREQUENCY, EI_CLASSIFIER_LABEL_COUNT);
+
+  hpf_kur(&hpf, HPF_HZ, FS);   // dinleyici baslamadan once
+  ei_printf("Suzgec: %.0f Hz yuksek geciren\n", HPF_HZ);
 
   I2S.setPins(I2S_SCK, I2S_WS, -1, I2S_SD);
   if (!I2S.begin(I2S_MODE_STD, FS, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO)) {

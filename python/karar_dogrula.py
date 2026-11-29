@@ -63,7 +63,7 @@ def test_modu(ikili):
         print(f"  {etiket:11s} " + "  ".join(f"{k} {v}" for k, v in ozet[etiket].items()))
 
 def log_modu(ikili, yol):
-    satir_re = re.compile(r"#(\d+) \|.*?\| alarm ([\d.]+) \*?arka_plan ([\d.]+) \*?kapi_calma ([\d.]+) \*?kapi_zili ([\d.]+)")
+    satir_re = re.compile(r"#(\d+) \|.*?\| \*?alarm ([\d.]+) \*?arka_plan ([\d.]+) \*?kapi_calma ([\d.]+) \*?kapi_zili ([\d.]+)")
     bolum, pen, bolum_of = "baslangic", [], []
     for s in open(yol, encoding="utf-8"):
         m = re.match(r"\s*----- (.*) -----", s)
