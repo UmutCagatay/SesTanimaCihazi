@@ -1,5 +1,5 @@
 // ei_calistir: kartla AYNI int8 modeli bilgisayarda bir WAV uzerinde calistirir.
-// Kullanim: ei_calistir <dosya.wav> [--hpf <Hz>]
+// Kullanim: ei_calistir <dosya.wav> [--hpf <Hz>]   (varsayilan 100 Hz = kartla ayni; --hpf 0 = suzgecsiz)
 // WAV: 16 kHz, mono, 16 bit (kaydet.py / hazirla.py ciktisi). Pencere 1 sn, kaydirma 0,5 sn (kartla ayni).
 // Cikti: cihaz.ino'nun seri log bicimi -> python/karar_dogrula.py --log ile okunur.
 #include <stdio.h>
@@ -29,8 +29,9 @@ static bool wav_oku(const char *yol, std::vector<int16_t> &x, int &sr) {
 #include "hpf.h"
 
 int main(int argc, char **argv) {
-  if (argc < 2) { fprintf(stderr, "kullanim: %s dosya.wav [--hpf Hz]\n", argv[0]); return 1; }
-  float hpf = 0; for (int i = 2; i + 1 < argc; i++) if (!strcmp(argv[i], "--hpf")) hpf = atof(argv[i + 1]);
+  if (argc < 2) { fprintf(stderr, "kullanim: %s dosya.wav [--hpf Hz]  (varsayilan 100 = kartla ayni, 0 = kapali)\n", argv[0]); return 1; }
+  float hpf = 100;   // varsayilan kartla ayni (cihaz.ino); unutulursa sessizce suzgecsiz calismasin
+  for (int i = 2; i + 1 < argc; i++) if (!strcmp(argv[i], "--hpf")) hpf = atof(argv[i + 1]);
   std::vector<int16_t> ham; int sr;
   if (!wav_oku(argv[1], ham, sr) || sr != EI_CLASSIFIER_FREQUENCY) { fprintf(stderr, "WAV okunamadi ya da 16 kHz/mono/16 bit degil: %s\n", argv[1]); return 1; }
   if (hpf > 0) { hpf_t f; hpf_kur(&f, hpf, (float)sr); for (auto &v : ham) v = hpf_ornek(&f, v); }   // kartla ayni: int16 -> suzgec -> kirp -> int16
