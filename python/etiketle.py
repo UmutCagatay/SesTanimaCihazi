@@ -9,6 +9,8 @@ Cikti:     <kayit>_etiket.csv  (kaydin yaninda): pencere, bas_sn, bit_sn, etiket
 
 Nasil:
  1. Isaret (klaket) sablonu kayitta aranir (100 Hz alti atilmis sinyalde, normalize capraz iliski).
+    (Bu dosyadaki 100 Hz suzgec YALNIZ ANALIZ icin: isaret arama, vurus bulma - esikler bununla turetildi.
+     Cihaz zincirindeki suzgecten (hpf.h, v2.17: 30 Hz) bagimsizdir.)
     Baslangic: kaydin tamaminda en guclu eslesme. Bitis: beklenen yerin +-3 sn civarinda.
  2. Iki isaret arasindaki sure / listedeki sure = saat orani (telefon <-> kart saat farki); her klip
     kayit zamanina bu oranla tasinir.

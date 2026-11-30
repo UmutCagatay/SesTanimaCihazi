@@ -1,7 +1,7 @@
 // Faz 2 cihaz yazilimi (canli_test_2b iskeletinden)
 // Model: SesTanima-Model2, impulse 1 (temel, 1 sn), int8
 // Adim 2: karar kurali (karar.h) -> seri ciktida ">>> UYARI / ALARM! / BITTI" satirlari
-// v2.13: kayit zincirinden sonra 100 Hz yuksek geciren suzgec (hpf.h)
+// v2.13: kayit zincirinden sonra yuksek geciren suzgec (hpf.h; v2.17: 30 Hz, once 100 Hz)
 //         (titresim ve OLED sonraki adimlarda)
 //
 // SUREKLI dinleme + kayan pencere ile siniflandirma
@@ -15,7 +15,7 @@
 //
 // Kayit zinciri kayit_akisi.ino ile BIREBIR AYNI (egitim = kullanim kosulu):
 //   raw >> 11  ->  DC engelleyici  ->  x GAIN  ->  +-32767 kirp
-// Ardindan (yalniz cihazda, kayitlar suzgecsiz alinir):  ->  100 Hz yuksek geciren (hpf.h)  ->  +-32767 kirp
+// Ardindan (yalniz cihazda, kayitlar suzgecsiz alinir):  ->  yuksek geciren (hpf.h, HPF_HZ = 30 Hz)  ->  +-32767 kirp
 //
 // Serial Monitor: 115200 baud. Ust kutuya bir sey yazip Enter'a basarsan
 // (ornek: "sessizlik", "hazir kayit") ciktiya ayirici etiket satiri basilir.

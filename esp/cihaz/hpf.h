@@ -12,7 +12,9 @@
 #include <math.h>
 #include <stdint.h>
 
-#define HPF_HZ 100.0f
+// v2.17 (1 Aralik 2026): 100 -> 30 Hz. 100 Hz gercek kapi vuruslarinin tok kismini da kesiyordu
+// (kendi kayitlarimizda 4 vurus serisinden 1'i kaldi); 20-50 Hz uguultuyu ayni olcude atip vuruslari koruyor.
+#define HPF_HZ 30.0f
 
 typedef struct { float b0, b1, b2, a1, a2, x1, x2, y1, y2; } hpf_t;
 

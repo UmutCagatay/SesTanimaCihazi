@@ -28,7 +28,7 @@ v4 (27 Kasim 2026, Dokuman v2.6 - Deneme 2b):
  - Dokuman v2.9: 2b kullanilmiyor -> varsayilan yine v3 (1 sn). v4 icin PENCERE ve SURUM satirlarini degistir.
 
 v5 (HAZIRLANIYOR - 30 Kasim 2026, Dokuman v2.13). Cikti hazir_v5; hazir_v3 (kullanilan model) duruyor.
- - EKLENDI: 100 Hz yuksek geciren suzgec, cihazdakinin aynisi (esp/cihaz/hpf.h: 2. derece Butterworth,
+ - EKLENDI: yuksek geciren suzgec (v2.17: 30 Hz, once 100 Hz), cihazdakinin aynisi (esp/cihaz/hpf.h: 2. derece Butterworth,
    RBJ biquad, Q = 1/sqrt(2)). Butun kaynaklara, 16 kHz'e donusumden sonra, seviye esitlemeden ONCE.
    Kendi kayitlarimiz suzgecsiz alindigi icin onlara da uygulanir. HPF_HZ = 0 -> kapali (v3 ile ayni).
  - SONRA EKLENECEK: kapi verisi temizligi (Veri\kapi_kontrol.csv), "kapi parcasinda vurus olmali" kurali,
@@ -43,7 +43,7 @@ FS = 16000
 PENCERE, ADIM = FS, FS // 2       # v3 (kullanilan model): 1 sn. v4 (Deneme 2b, kullanilmiyor): PENCERE = 2 * FS
 SESSIZ_DB = 20          # en guclu pencereden bu kadar dusuk pencere "sessiz" sayilir
 TEPE_ARALIK = (-30, -10)
-HPF_HZ = 100            # v5: cihazla ayni yuksek geciren suzgec (0 = kapali)
+HPF_HZ = 30             # v5: cihazla ayni yuksek geciren suzgec, esp/cihaz/hpf.h HPF_HZ ile AYNI olmali (0 = kapali)
 TASARIM = Path(__file__).resolve().parents[2]
 VERI = TASARIM / "Veri"
 # --- DENEME (26 Kasim 2026): bol siniflarda ortusmeyi kaldirarak dengeleme ---

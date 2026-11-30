@@ -1,7 +1,7 @@
 """Cihaz kaydi olcumu: model + karar kurali, pencere ve olay bazinda (Faz 3, Dokuman v2.16).
 
 Kullanim (Claude'un Linux ortaminda; PC calistirici ve karar_test orada derli):
-    python olc.py <kayit.wav> [<kayit2.wav> ...] [--calistirici YOL] [--karar YOL] [--hpf HZ] [--rapor KLASOR]
+    python olc.py <kayit.wav> [<kayit2.wav> ...] [--calistirici YOL] [--karar YOL] [--hpf HZ (varsayilan: kartla ayni)] [--rapor KLASOR]
 Girdi:  her kaydin yaninda etiketle.py ciktilari: <kayit>_etiket.csv + <kayit>_olaylar.csv
 Cikti:  ekrana + <rapor>/<kayit>_olcum.txt, <kayit>_olaylar_sonuc.csv, <kayit>_pc.txt (calistirici log'u)
         (varsayilan rapor klasoru: C:\\Projeler\\Tasarim\\Olcumler\\faz3_cihaz)
@@ -45,7 +45,8 @@ def oran(k, n):
 
 def model_calistir(wav, calistirici, hpf):
     """PC calistirici -> pencere no (0'dan) -> {sinif: olasilik}; log metni."""
-    cikti = subprocess.run([calistirici, str(wav), "--hpf", str(hpf)], capture_output=True, text=True, check=True).stdout
+    komut = [calistirici, str(wav)] + (["--hpf", str(hpf)] if hpf != "" else [])
+    cikti = subprocess.run(komut, capture_output=True, text=True, check=True).stdout
     p = {}
     for satir in cikti.splitlines():
         m = re.match(r"#(\d+) \|", satir)
@@ -93,7 +94,8 @@ def olc(wav, calistirici, karar, hpf, rapor):
         u["alarm"] = t_w(u["alarm_w"]) if u["alarm_w"] is not None else None
     sat = []
     yaz = lambda s="": sat.append(s)
-    yaz(f"=== {wav.name} | model: PC calistirici (kartla ayni int8), suzgec {hpf} Hz | karar: karar.h ===")
+    hz = re.search(r"hpf (\d+) Hz", log); hz = hz.group(1) if hz else "?"
+    yaz(f"=== {wav.name} | model: PC calistirici (kartla ayni int8), suzgec {hz} Hz | karar: karar.h ===")
     yaz(f"Olcum kapsami: {kapsam['bas']:.1f}-{kapsam['bit']:.1f} sn ({(kapsam['bit'] - kapsam['bas']) / 60:.1f} dk) | pencere {len(p)} | uyari {len(uyari)}")
 
     # --- 1. pencere bazinda ---
@@ -202,7 +204,7 @@ def main():
         return v
     calistirici = secenek("--calistirici", os.environ.get("EI_CALISTIRICI", str(EV / "derle/pc/ei_calistir")))
     karar = secenek("--karar", os.environ.get("KARAR_TEST", str(EV / "karar_test")))
-    hpf = secenek("--hpf", "100")
+    hpf = secenek("--hpf", "")              # bos = calistiricinin varsayilani (hpf.h HPF_HZ, kartla ayni)
     rapor = Path(secenek("--rapor", str(VARSAYILAN_RAPOR)))
     if not a: raise SystemExit(__doc__)
     turlar = [(Path(w).stem, olc(Path(w), calistirici, karar, hpf, rapor)) for w in a]

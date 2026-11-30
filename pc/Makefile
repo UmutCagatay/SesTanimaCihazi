@@ -3,7 +3,7 @@
 #
 # Hazirlik: Arduino zip'ini (Modeller\ klasoru) bir yere ac, L'yi onun src klasorune ayarla.
 #   make L=/yol/SesTanima-Model2_inferencing/src        (ilk derleme ~1 dk, -j2 ile)
-#   ./ei_calistir kayit.wav            (suzgec varsayilan 100 Hz = kartla ayni; --hpf 0 = suzgecsiz)
+#   ./ei_calistir kayit.wav            (suzgec varsayilan = kartla ayni, hpf.h HPF_HZ; --hpf 0 = suzgecsiz)
 # Nesne dosyalari depo disinda (OBJ). Model degisince: yeni zip'i ac, OBJ'yi sil, yeniden derle.
 #
 # Derleme disi birakilanlar: porting (kendi posix_porting.cpp'miz var), CMSIS / esp-nn (ARM / ESP'ye ozel),
