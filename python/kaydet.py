@@ -32,8 +32,8 @@ if len(sys.argv) > 2:
         SANIYE = float(sys.argv[2])
     except ValueError:
         raise SystemExit("Sure sayi olmali, ornek: python kaydet.py sarj_takili 30")
-    if not 0 < SANIYE <= 600:
-        raise SystemExit("Sure 0-600 sn arasinda olmali.")
+    if not 0 < SANIYE <= 1200:
+        raise SystemExit("Sure 0-1200 sn arasinda olmali (20 dk).")
 if etiket:
     dosya = os.path.join(KLASOR, f"kayit_{etiket}.wav")
     if os.path.exists(dosya):
@@ -46,7 +46,9 @@ else:
 
 ser = serial.Serial(PORT, BAUD, timeout=1)
 ser.reset_input_buffer()
-print(f"{SANIYE} saniye kayit basliyor -> {dosya} - KONUS/ALKISLA...")
+print(f"KAYIT BASLADI: {SANIYE:g} sn -> {dosya}")
+print("Calma listesi kaydiysa SIMDI telefonda CAL'a bas (listenin basinda 10 sn sessizlik var).")
+print("Kayit bitene kadar ortami bozma (konusma, tiklama yok - kaydin bir parcasi degilse).")
 
 hedef = int(RATE * SANIYE) * 2
 buf = bytearray()
@@ -87,6 +89,6 @@ with wave.open(dosya, "wb") as w:
     w.setframerate(RATE)
     w.writeframes(bytes(ses))
 
-print(f"Bitti -> {dosya} olustu")
+print(f"Bitti -> {dosya} olustu ({len(ses) / 2 / RATE:.1f} sn)")
 if atlanan:
     print(f"UYARI: akis ortasinda {atlanan} byte kayboldu (veri kaybi var).")
