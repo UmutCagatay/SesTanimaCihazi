@@ -1,8 +1,11 @@
 """Cihaz kaydini calma listesinin zaman cizelgesiyle hizalayip 1 sn'lik pencereleri etiketler (Faz 3, Dokuman v2.14).
 
-Kullanim:  python etiketle.py <kayit.wav> <liste_<kume>.csv>
+Kullanim:  python etiketle.py <kayit.wav> <liste_<kume>.csv>        (telefondan calma listesi)
+           python etiketle.py --vurus <kayit.wav> [--grup N]          (gercek kapi; N = vurdugun grup sayisi)
+           python etiketle.py --arka-plan <kayit.wav> [--kirp SN]     (konusma / sessizlik / gundelik: hepsi arka plan)
 Cikti:     <kayit>_etiket.csv  (kaydin yaninda): pencere, bas_sn, bit_sn, etiket, klip_no, kaynak
-           + ekrana kalite raporu
+           <kayit>_olaylar.csv (olc.py icin): her klip / vurus grubu / isaret + olcum kapsami (kayit zamaninda)
+           + ekrana kalite raporu  (--vurus: ayrica <kayit>_vurus.png)
 
 Nasil:
  1. Isaret (klaket) sablonu kayitta aranir (100 Hz alti atilmis sinyalde, normalize capraz iliski).
@@ -15,6 +18,19 @@ Nasil:
     - klip bittikten sonraki 1 sn (yanki / telefonun kuyrugu) -> belirsiz
     - klipler arasi sessizlik -> arka_plan
     - isaretin cevresi -> isaret, ilk isaretten once / son isaretten sonra -> disari (olcume girmez)
+
+--vurus (v2.16): calma listesi olmayan gercek kapi kaydi. 10 ms cercevelerde (100 Hz suzgecli) bir cerceve
+    hem oda tabanindan (kaydin %20'lik dilimi) en az TABAN_PAY dB yuksekse hem de onceki 30 ms'nin en
+    yuksegine gore en az SICRAMA dB ziplamissa VURUS. Esikler KENDI eski kayitlarimizdan (Kayitlar\noise_floor
+    + tani kayitlari A-E) secildi, test kayitlarina bakilmadan: vuruslar tabandan 29-44 dB yuksek, sicrama
+    14,6-23,8 dB; sessiz odada en buyuk sicrama 10,1 dB, en yuksek cerceve taban + 17 dB.
+    Grup = seviyenin taban + TABAN_PAY ustunde kaldigi bolgeler (GRUP_ARA sn'den kisa bosluklar birlesir), icinde
+    en az bir vurus (ziplama) olan = bir olay. (Hizli "tak-tak-tak"ta ilk vurusun yankisi sesi yuksek tuttugu icin
+    sonraki vuruslar ziplama yapmaz; grubun sonu bu yuzden seviyeden bulunur.) Pencere: grubun ses olan (esik
+    ustu) kismina degiyorsa -> kapi_calma, grubun icinde ama esik alti / grup sonrasi 1 sn -> belirsiz,
+    digerleri -> arka_plan, bas/son kirpma -> disari.
+    Konusma da ziplama yapar: kayit sirasinda konusulmaz. Grup sayisi kullanicinin vurdugu sayiyla karsilastirilir.
+--arka-plan (v2.16): butun pencereler arka_plan (bas/son kirpma -> disari).
 """
 import csv, sys
 from pathlib import Path
@@ -27,6 +43,8 @@ from calma_listesi import isaret
 FS = H.FS
 PEN, ADIM = 1.0, 0.5
 KUYRUK = 1.0
+TABAN_PAY, SICRAMA, GRUP_ARA = 15.0, 12.0, 1.5     # --vurus esikleri (yukaridaki gerekce)
+KIRP_BAS, KIRP_SON = 10.0, 3.0                      # --vurus / --arka-plan: kurulum (yerine gecme) ve bitis payi
 
 def hizala(y, sablon):
     """Normalize capraz iliski: her konum icin [-1, 1]. (Basit ve saglam: enerji ile bolunmus eslesme.)"""
@@ -34,11 +52,28 @@ def hizala(y, sablon):
     e = np.sqrt(fftconvolve(y ** 2, np.ones(len(sablon)), mode="valid").clip(1e-12)) * np.sqrt(np.sum(sablon ** 2))
     return c / e
 
-def main():
-    if len(sys.argv) < 3: raise SystemExit("Kullanim: python etiketle.py <kayit.wav> <liste.csv>")
-    kayit, cz = Path(sys.argv[1]), Path(sys.argv[2])
+def oku(kayit):
     x, sr = sf.read(str(kayit), dtype="float32")
     if sr != FS or x.ndim != 1: raise SystemExit("Kayit 16 kHz mono olmali (kaydet.py ciktisi).")
+    return x
+
+def yaz(kayit, satirlar, olaylar):
+    say = {}
+    for r in satirlar: say[r["etiket"]] = say.get(r["etiket"], 0) + 1
+    cikti = kayit.with_name(kayit.stem + "_etiket.csv")
+    with open(cikti, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(satirlar[0])); w.writeheader(); w.writerows(satirlar)
+    oc = kayit.with_name(kayit.stem + "_olaylar.csv")
+    with open(oc, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["no", "sinif", "bas_sn", "bit_sn", "ilk_ses_sn", "kaynak"])
+        w.writeheader(); w.writerows(olaylar)
+    print("Pencere etiketleri:", ", ".join(f"{k} {v}" for k, v in sorted(say.items())))
+    print(f"-> {cikti}\n-> {oc}")
+
+def pencere_sayisi(x): return int((len(x) / FS - PEN) / ADIM) + 1
+
+def liste_modu(kayit, cz):
+    x = oku(kayit)
     sat = list(csv.DictReader(open(cz, encoding="utf-8")))
     for r in sat: r["bas"], r["bit"] = float(r["bas"]), float(r["bit"])
     isr = [r for r in sat if r["sinif"] == "isaret"]
@@ -101,8 +136,8 @@ def main():
         if snr and np.median(snr) < 10: uyari.append(f"{s_}: SNR dusuk (< 10 dB) - telefon sesi kisik ya da uzak")
 
     # --- pencere etiketleri ---
-    n = int((len(x) / FS - PEN) / ADIM) + 1
-    satirlar, say = [], {}
+    n = pencere_sayisi(x)
+    satirlar = []
     for p in range(n):
         wa, wb = p * ADIM, p * ADIM + PEN
         etiket, no, kaynak = "arka_plan", "", ""
@@ -123,14 +158,129 @@ def main():
                 else:
                     etiket = "belirsiz"
                 break
-        say[etiket] = say.get(etiket, 0) + 1
         satirlar.append(dict(pencere=p, bas_sn=f"{wa:.2f}", bit_sn=f"{wb:.2f}", etiket=etiket, klip_no=no, kaynak=kaynak))
-    cikti = kayit.with_name(kayit.stem + "_etiket.csv")
-    with open(cikti, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(satirlar[0])); w.writeheader(); w.writerows(satirlar)
-    print("Pencere etiketleri:", ", ".join(f"{k} {v}" for k, v in sorted(say.items())))
-    print(f"-> {cikti}")
+    # --- olaylar (olc.py): klipler + isaretler + kapsam (ilk isaretin basi .. son isaretin sonu), kayit zamaninda ---
+    olaylar = [dict(no="", sinif="kapsam", bas_sn=f"{zaman(isr[0]['bas']):.3f}", bit_sn=f"{zaman(isr[1]['bit']):.3f}", ilk_ses_sn="", kaynak="")]
+    for r in isr:
+        olaylar.append(dict(no=r["no"], sinif="isaret", bas_sn=f"{zaman(r['bas']):.3f}", bit_sn=f"{zaman(r['bit']):.3f}", ilk_ses_sn="", kaynak=r["kaynak"]))
+    for r in klip:
+        akt = [tuple(map(float, q.split("-"))) for q in r["aktif"].split("|") if q]
+        ilk = zaman(r["bas"]) + (akt[0][0] * oran if akt else 0)
+        olaylar.append(dict(no=r["no"], sinif=r["sinif"], bas_sn=f"{zaman(r['bas']):.3f}", bit_sn=f"{zaman(r['bit']):.3f}",
+                            ilk_ses_sn=f"{ilk:.3f}", kaynak=r["kaynak"]))
+    yaz(kayit, satirlar, olaylar)
     print("KALITE: " + ("TAMAM" if not uyari else "DIKKAT\n  - " + "\n  - ".join(uyari)))
+
+def cerceve_db(y, n=FS // 100):
+    m = len(y) // n
+    return 20 * np.log10(np.sqrt(np.mean(y[:m * n].reshape(m, n) ** 2, axis=1)) + 1e-9)
+
+def kirpma(x, kirp_bas, kirp_son):
+    sure = len(x) / FS
+    if sure < kirp_bas + kirp_son + 5: raise SystemExit(f"Kayit cok kisa ({sure:.1f} sn).")
+    return kirp_bas, sure - kirp_son
+
+def kapsam_disi(wa, wb, ka, kb): return wa < ka or wb > kb
+
+def arka_plan_modu(kayit, kirp):
+    x = oku(kayit)
+    ka, kb = kirpma(x, kirp, kirp)
+    y = lfilter(*H.hpf_katsayi(100), x)
+    db = cerceve_db(y)
+    tam = np.abs(x * 32768) >= 32767
+    print(f"Kayit: {kayit.name}  ({len(x) / FS:.1f} sn)  |  olcum araligi {ka:.1f}-{kb:.1f} sn (bas/son {kirp:g} sn kurulum payi)")
+    print(f"Oda tabani (10 ms cercevelerin %20'lik dilimi, 100 Hz ustu): {np.percentile(db, 20):.1f} dBFS  |  en yuksek cerceve {db.max():.1f} dBFS")
+    satirlar = [dict(pencere=p, bas_sn=f"{p * ADIM:.2f}", bit_sn=f"{p * ADIM + PEN:.2f}",
+                     etiket="disari" if kapsam_disi(p * ADIM, p * ADIM + PEN, ka, kb) else "arka_plan", klip_no="", kaynak="")
+                for p in range(pencere_sayisi(x))]
+    yaz(kayit, satirlar, [dict(no="", sinif="kapsam", bas_sn=f"{ka:.3f}", bit_sn=f"{kb:.3f}", ilk_ses_sn="", kaynak="arka_plan")])
+    print("KALITE: " + ("TAMAM" if tam.mean() <= 1e-4 else f"DIKKAT\n  - kirpilma: orneklerin %{100 * tam.mean():.3f}'i tavanda"))
+
+def vurus_modu(kayit, grup_beklenen):
+    x = oku(kayit)
+    ka, kb = kirpma(x, KIRP_BAS, KIRP_SON)
+    y = lfilter(*H.hpf_katsayi(100), x)
+    db = cerceve_db(y); n = FS // 100
+    taban = float(np.percentile(db, 20))
+    onc = np.array([db[max(0, i - 3):i].max() if i > 0 else db[0] for i in range(len(db))])
+    ust = db >= taban + TABAN_PAY                           # ses olan cerceveler
+    ziplama = ust & (db - onc >= SICRAMA)                    # vurus baslangici
+    t_ = np.arange(len(db)) / 100
+    bolge = []                                               # esik ustu bolgeler, GRUP_ARA'dan kisa bosluklar birlesik
+    for i in np.where(ust & (t_ >= ka) & (t_ <= kb))[0]:
+        if bolge and t_[i] - bolge[-1][1] < GRUP_ARA: bolge[-1][1] = t_[i] + 0.01
+        else: bolge.append([t_[i], t_[i] + 0.01])
+    gruplar = []                                             # (bas, bit, ziplama sayisi)
+    for a_, b_ in bolge:
+        zi = np.where(ziplama & (t_ >= a_) & (t_ < b_))[0]
+        if len(zi): gruplar.append((a_, b_, int(np.sum(np.diff(zi) > 8)) + 1))   # 80 ms'den ayrik ziplamalar
+    atlanan = len(bolge) - len(gruplar)
+    print(f"Kayit: {kayit.name}  ({len(x) / FS:.1f} sn)  |  olcum araligi {ka:.1f}-{kb:.1f} sn")
+    print(f"Oda tabani: {taban:.1f} dBFS  |  esik: taban + {TABAN_PAY:g} dB ve {SICRAMA:g} dB ziplama  |  {len(gruplar)} grup"
+          + (f"  ({atlanan} esik ustu bolge ziplamasiz -> vurus sayilmadi, grafikte gri cizgi)" if atlanan else ""))
+    uyari = []
+    if gruplar:
+        print(f"{'grup':>4s} {'bas_sn':>7s} {'sure_sn':>7s} {'ziplama':>7s} {'tepe dBFS':>9s} {'tabandan dB':>11s}")
+        for k, (a_, b_, nz) in enumerate(gruplar, 1):
+            tp = 20 * np.log10(np.max(np.abs(x[int(a_ * FS):int(b_ * FS)])) + 1e-9)
+            print(f"{k:4d} {a_:7.2f} {b_ - a_:7.2f} {nz:7d} {tp:9.1f} {db[int(a_ * 100):int(b_ * 100)].max() - taban:11.1f}")
+    if grup_beklenen is not None and grup_beklenen != len(gruplar):
+        uyari.append(f"bulunan grup sayisi {len(gruplar)}, senin vurdugun {grup_beklenen} -> grafige bak (vurus kacmis ya da fazladan bulunmus olabilir)")
+    tam = np.abs(x * 32768) >= 32767
+    if tam.mean() > 1e-4: uyari.append(f"kirpilma: orneklerin %{100 * tam.mean():.3f}'i tavanda")
+    satirlar = []
+    for p in range(pencere_sayisi(x)):
+        wa, wb = p * ADIM, p * ADIM + PEN
+        etiket, no = "arka_plan", ""
+        if kapsam_disi(wa, wb, ka, kb): etiket = "disari"
+        else:
+            for k, (ga, gb, _) in enumerate(gruplar, 1):
+                if wb <= ga - 0.05 or wa >= gb + KUYRUK: continue
+                no = k
+                ses = ust[int(max(wa, ga) * 100):int(min(wb, gb) * 100)]
+                etiket = "kapi_calma" if (wa < gb and wb > ga and ses.any()) else "belirsiz"
+                break
+        satirlar.append(dict(pencere=p, bas_sn=f"{wa:.2f}", bit_sn=f"{wb:.2f}", etiket=etiket, klip_no=no, kaynak="vurus" if no else ""))
+    olaylar = [dict(no="", sinif="kapsam", bas_sn=f"{ka:.3f}", bit_sn=f"{kb:.3f}", ilk_ses_sn="", kaynak="vurus")]
+    for k, (ga, gb, nz) in enumerate(gruplar, 1):
+        olaylar.append(dict(no=k, sinif="kapi_calma", bas_sn=f"{ga:.3f}", bit_sn=f"{gb:.3f}", ilk_ses_sn=f"{ga:.3f}", kaynak=f"vurus_grubu_{nz}"))
+    yaz(kayit, satirlar, olaylar)
+    try:                                                      # kontrol grafigi (matplotlib yoksa atlanir)
+        import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
+        t = np.arange(len(db)) / 100
+        fig, ax = plt.subplots(figsize=(14, 3.5))
+        ax.plot(t, db, lw=0.6, color="0.3"); ax.axhline(taban + TABAN_PAY, color="tab:orange", lw=0.8, ls="--", label=f"taban + {TABAN_PAY:g} dB")
+        for k, (ga, gb, _) in enumerate(gruplar, 1):
+            ax.axvspan(ga, gb, color="tab:blue", alpha=0.3)
+            ax.text(ga, db.max() + 1, str(k), fontsize=8, ha="left")
+        for a_, b_ in bolge:
+            if not any(a_ == g[0] for g in gruplar): ax.axvspan(a_, b_, color="0.5", alpha=0.4)
+        ax.axvspan(0, ka, color="0.85"); ax.axvspan(kb, t[-1], color="0.85")
+        ax.set_xlabel("sn"); ax.set_ylabel("dBFS (10 ms)"); ax.set_title(f"{kayit.name}: {len(gruplar)} vurus grubu (mavi), gri = olcum disi")
+        ax.legend(loc="lower right", fontsize=8); fig.tight_layout()
+        png = kayit.with_name(kayit.stem + "_vurus.png"); fig.savefig(png, dpi=110); print(f"-> {png}")
+    except ImportError:
+        print("(matplotlib yok -> grafik cizilmedi)")
+    print("KALITE: " + ("TAMAM" if not uyari else "DIKKAT\n  - " + "\n  - ".join(uyari)))
+
+def main():
+    a = sys.argv[1:]
+    def secenek(ad, varsayilan=None):
+        if ad in a:
+            i = a.index(ad); v = a[i + 1]; del a[i:i + 2]; return v
+        return varsayilan
+    if a and a[0] == "--vurus":
+        a.pop(0); g = secenek("--grup")
+        if len(a) != 1: raise SystemExit("Kullanim: python etiketle.py --vurus <kayit.wav> [--grup N]")
+        vurus_modu(Path(a[0]), int(g) if g else None)
+    elif a and a[0] == "--arka-plan":
+        a.pop(0); k = float(secenek("--kirp", 5))
+        if len(a) != 1: raise SystemExit("Kullanim: python etiketle.py --arka-plan <kayit.wav> [--kirp SN]")
+        arka_plan_modu(Path(a[0]), k)
+    elif len(a) == 2:
+        liste_modu(Path(a[0]), Path(a[1]))
+    else:
+        raise SystemExit(__doc__)
 
 if __name__ == "__main__":
     main()

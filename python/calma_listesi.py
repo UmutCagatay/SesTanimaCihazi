@@ -16,6 +16,10 @@ Neden boyle:
  - Klip sonrasi 6 sn sessizlik: uyari bitis kurali sesi ~4 sn uzatabilir, sonraki klibe tasmasin.
  - Kapi: yalniz gercek kapi klipleri (ESC-50 door_wood_knock + FSD50K'da basliginda "door" gecenler).
  - Kendi kayitlarimiz (Kayitlar\\noise_floor) listeye girmez.
+ - v2.16: ARKA PLAN klipleri de telefondan calinir (ESC-50 ev sesleri, tarafini izler). Hedef sesler hep
+   telefondan, arka plan hic telefondan gelmezse model "telefon sesi = hedef ses" kisayolunu ogrenebilir.
+   Test listesinde bu kisayolu OLCMEK icin, egitim listesinde KIRMAK icin. Kategoriler sirayla donulur
+   (cesitlilik), ayni kaynak kayittan ikinci klip alinmaz.
 """
 import csv, sys, zlib
 from pathlib import Path
@@ -29,11 +33,14 @@ KLASOR = H.TASARIM / "Kayitlar" / "calma_listeleri"
 
 # kume -> sinif -> (bolum, en_fazla_klip (None = hepsi), en_uzun_sn)
 SECIM = {
-    "test":   {"alarm": ("test", None, 20), "kapi_zili": ("test", None, 12), "kapi_calma": ("test", 10, 6)},
+    "test":   {"alarm": ("test", None, 20), "kapi_zili": ("test", None, 12), "kapi_calma": ("test", 10, 6),
+               "arka_plan": ("test", 20, 5)},
     "deneme": {"alarm": ("train", 2, 12), "kapi_zili": ("train", 2, 8), "kapi_calma": ("train", 2, 5)},
-    "egitim": {"alarm": ("train", None, 20), "kapi_zili": ("train", 40, 12), "kapi_calma": ("train", 20, 6)},
+    # egitim: sayilar Oturum 2 oncesi kesinlesir (arka plan hedef seslerin toplamina yakin olmali)
+    "egitim": {"alarm": ("train", None, 20), "kapi_zili": ("train", 40, 12), "kapi_calma": ("train", 20, 6),
+               "arka_plan": ("train", 60, 5)},
 }
-SIRA = ["alarm", "kapi_zili", "kapi_calma"]
+SIRA = ["alarm", "kapi_zili", "kapi_calma", "arka_plan"]
 KURULUM_SN, ISARET_SONRA_SN, ARA_SN, SON_SN = 10.0, 4.0, 6.0, 5.0
 HEDEF_RMS_DB, TEPE_DB = -20.0, -1.0
 AKTIF_DB = 20          # klip icinde en yuksek 10 ms cerceveden en fazla bu kadar dusuk = "ses var"
@@ -85,6 +92,26 @@ def kapi_kelimeli():
         if r["kapi_kelimesi"].strip().lower() == "evet": s.add(r["id"])
     return s
 
+def esc50_kategori():
+    """ESC-50 dosya adi -> kategori (arka planda kategorileri sirayla donmek icin)."""
+    return {r["filename"]: r["category"] for r in
+            csv.DictReader(open(H.VERI / "ESC-50-master" / "meta" / "esc50.csv", encoding="utf-8"))}
+
+def kategoriye_yay(l, adet):
+    """Arka plan: kategorileri sirayla don (her turda her kategoriden bir klip), ayni kaynak kayit bir kez."""
+    kat = esc50_kategori()
+    gruplar = {}
+    for p, a in l: gruplar.setdefault(kat.get(p.name, "?"), []).append((p, a))
+    sira, gorulen = [], set()
+    while any(gruplar.values()) and len(sira) < adet:
+        for k in sorted(gruplar):
+            while gruplar[k]:
+                p, a = gruplar[k].pop(0)
+                if a not in gorulen:
+                    gorulen.add(a); sira.append((p, a)); break
+            if len(sira) >= adet: break
+    return sira
+
 def sec(kume):
     kapi_ok = kapi_kelimeli()
     adaylar = {s: [] for s in SIRA}
@@ -92,12 +119,15 @@ def sec(kume):
         if kendi or sinif not in SECIM[kume]: continue
         if H.bolum(anahtar, sinif) != SECIM[kume][sinif][0]: continue
         if sinif == "kapi_calma" and "ESC-50" not in str(p) and p.stem not in kapi_ok: continue
+        if sinif == "arka_plan" and "ESC-50" not in str(p): continue      # arka plan: yalniz ESC-50 ev sesleri
         adaylar[sinif].append((p, anahtar))
     secilen = []
     for s in SIRA:
+        if s not in SECIM[kume]: continue
         _, adet, en_uzun = SECIM[kume][s]
         l = sorted(adaylar[s], key=lambda t: zlib.crc32(t[0].name.encode()))   # sabit, tekrarlanabilir sira
-        if adet: l = l[:adet]
+        if s == "arka_plan": l = kategoriye_yay(l, adet)
+        elif adet: l = l[:adet]
         secilen += [(s, p, a, en_uzun) for p, a in l]
     return secilen
 
@@ -132,6 +162,9 @@ def main():
     with open(cz, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(sat[0])); w.writeheader(); w.writerows(sat)
     say = {s: sum(1 for r in sat if r["sinif"] == s) for s in SIRA}
+    kat = esc50_kategori()
+    arka = [kat.get(Path(r["dosya"]).name, "?") for r in sat if r["sinif"] == "arka_plan"]
+    if arka: print("  arka plan kategorileri:", ", ".join(f"{k} {arka.count(k)}" for k in sorted(set(arka))))
     sure = {s: sum(r["bit"] - r["bas"] for r in sat if r["sinif"] == s) for s in SIRA}
     print(f"{wav}\n{cz}\nToplam {t / 60:.1f} dk  ->  kaydet.py suresi en az {int(t + 30)} sn")
     for s in SIRA: print(f"  {s:11s} {say[s]:3d} klip  {sure[s]:6.1f} sn ses")
