@@ -15,17 +15,21 @@ PAKET = BLOK * 2    # paketteki ses byte'i (16-bit = 2 byte/ornek)
 
 # --- kayit klasoru ---
 # Ses kayitlari kisisel veridir ve depoya GIRMEZ: depo klasorunun DISINDA,
-# bir ust klasordeki Kayitlar/yeni/ icine yazilir (depo/../Kayitlar/yeni).
+# bir ust klasordeki Kayitlar/ altina yazilir. Varsayilan alt klasor: yeni (depo/../Kayitlar/yeni).
+# Ucuncu arguman verilirse o alt klasore (yoksa olusturulur), ornek: oturum1_test -> Kayitlar/oturum1_test.
 # Script hangi klasorden calistirilirsa calistirilsin yer degismez.
-# Baska bir yere kaydetmek icin sadece bu satiri degistir.
-KLASOR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                       "..", "..", "Kayitlar", "yeni"))
+KAYITLAR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Kayitlar"))
+alt = sys.argv[3] if len(sys.argv) > 3 else "yeni"
+if not alt.replace("_", "").isalnum():
+    raise SystemExit("Klasor adi yalniz harf, rakam ve _ olmali, ornek: oturum1_test")
+KLASOR = os.path.join(KAYITLAR, alt)
 os.makedirs(KLASOR, exist_ok=True)
 
 # --- dosya adi ---
 # Etiketli kullanim:  python kaydet.py g02_alkis   -> kayit_g02_alkis.wav
 # Etiketsiz kullanim: python kaydet.py             -> kayit_1.wav, kayit_2.wav ...
 # Sureli kullanim:    python kaydet.py sarj_takili 30  -> 30 sn kayit (varsayilan 5 sn)
+# Klasorlu kullanim:  python kaydet.py test_A1_yakin 758 oturum1_test -> Kayitlar/oturum1_test/kayit_test_A1_yakin.wav
 etiket = sys.argv[1] if len(sys.argv) > 1 else ""
 if len(sys.argv) > 2:
     try:
@@ -45,6 +49,11 @@ else:
     dosya = os.path.join(KLASOR, f"kayit_{i}.wav")
 
 ser = serial.Serial(PORT, BAUD, timeout=1)
+# Alma tamponu 1 MB (~30 sn ses). 2 Aralik 2026: 12,6 dk'lik bir kayitta 1 paket (512 ornek = 32 ms) kayboldu.
+# Olasi sebep (dogrulanmadi): Windows suruculunun varsayilan tamponu kucuk; laptop bir an yavaslarsa (or. sessiz
+# mod) tasar. Buyuk tamponla sonraki kayitlarda kayip gorulmedi.
+if hasattr(ser, "set_buffer_size"):
+    ser.set_buffer_size(rx_size=1 << 20)
 ser.reset_input_buffer()
 print(f"KAYIT BASLADI: {SANIYE:g} sn -> {dosya}")
 print("Calma listesi kaydiysa SIMDI telefonda CAL'a bas (listenin basinda 10 sn sessizlik var).")
