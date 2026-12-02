@@ -22,10 +22,15 @@ Nasil:
     - isaretin cevresi -> isaret, ilk isaretten once / son isaretten sonra -> disari (olcume girmez)
 
 --vurus (v2.16): calma listesi olmayan gercek kapi kaydi. 10 ms cercevelerde (100 Hz suzgecli) bir cerceve
-    hem oda tabanindan (kaydin %20'lik dilimi) en az TABAN_PAY dB yuksekse hem de onceki 30 ms'nin en
-    yuksegine gore en az SICRAMA dB ziplamissa VURUS. Esikler KENDI eski kayitlarimizdan (Kayitlar\noise_floor
-    + tani kayitlari A-E) secildi, test kayitlarina bakilmadan: vuruslar tabandan 29-44 dB yuksek, sicrama
-    14,6-23,8 dB; sessiz odada en buyuk sicrama 10,1 dB, en yuksek cerceve taban + 17 dB.
+    hem oda tabanindan (kaydin %20'lik dilimi) en az TABAN_PAY dB yuksekse hem de ONCEKI 0,5 SN'NIN MEDYANINA
+    gore en az SICRAMA dB ziplamissa VURUS. Esikler KENDI eski kayitlarimizdan (Kayitlar\noise_floor
+    + tani kayitlari A-E) olculdu: vuruslar tabandan 29-44 dB yuksek, medyana gore sicrama 26-44 dB;
+    sessiz odada medyana gore en buyuk sicrama 7,9 dB, en yuksek cerceve taban + 17 dB.
+    (2 Aralik: ilk surum "onceki 30 ms'nin en yuksegi"ne gore olcuyordu; zemini hizla dalgalanan kayitlarda
+    (cerceveler -65 ile -45 dBFS arasinda; sonradan eski bir USB kablosunun urettigi uguultu oldugu anlasildi)
+    hafif vuruslar o ziplamayi yapamadi -> medyan dalgalanmaya karsi saglam. Esik 12 -> 10 dB degisikligi,
+    bir test kaydinda hafif vuruslarin kacirildigi GORULDUKTEN sonra yapildi; bu yalniz etiketleme aracinin
+    ayaridir (olculen model ve karar kurali degismedi). 10 dB'in dayanagi yine test disi sayi: 7,9 dB + 2 dB pay.)
     Grup = seviyenin taban + TABAN_PAY ustunde kaldigi bolgeler (GRUP_ARA sn'den kisa bosluklar birlesir), icinde
     en az bir vurus (ziplama) olan = bir olay. (Hizli "tak-tak-tak"ta ilk vurusun yankisi sesi yuksek tuttugu icin
     sonraki vuruslar ziplama yapmaz; grubun sonu bu yuzden seviyeden bulunur.) Pencere: grubun ses olan (esik
@@ -45,7 +50,8 @@ from calma_listesi import isaret
 FS = H.FS
 PEN, ADIM = 1.0, 0.5
 KUYRUK = 1.0
-TABAN_PAY, SICRAMA, GRUP_ARA = 15.0, 12.0, 1.5     # --vurus esikleri (yukaridaki gerekce)
+TABAN_PAY, SICRAMA, GRUP_ARA = 15.0, 10.0, 1.5     # --vurus esikleri (yukaridaki gerekce; SICRAMA medyana gore,
+                                                    # sessiz odanin en buyugu 7,9 dB -> 2 dB pay; 2 Aralik: 12 -> 10, yukaridaki nota bak)
 KIRP_BAS, KIRP_SON = 10.0, 3.0                      # --vurus / --arka-plan: kurulum (yerine gecme) ve bitis payi
 
 def hizala(y, sablon):
@@ -204,7 +210,7 @@ def vurus_modu(kayit, grup_beklenen):
     y = lfilter(*H.hpf_katsayi(100), x)
     db = cerceve_db(y); n = FS // 100
     taban = float(np.percentile(db, 20))
-    onc = np.array([db[max(0, i - 3):i].max() if i > 0 else db[0] for i in range(len(db))])
+    onc = np.array([np.median(db[max(0, i - 50):i]) if i > 5 else db[i] for i in range(len(db))])   # onceki 0,5 sn medyani
     ust = db >= taban + TABAN_PAY                           # ses olan cerceveler
     ziplama = ust & (db - onc >= SICRAMA)                    # vurus baslangici
     t_ = np.arange(len(db)) / 100
