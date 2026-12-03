@@ -18,7 +18,8 @@ Ne olcer:
       basindan suresi, zilde "ALARM!'a yukseldi mi", kapi/zil klibinde yanlis turden uyari.
     - Telefondan arka plan klibi: aralikta herhangi bir uyari baslarsa -> yanlis uyari (klip bazinda).
     - Serbest yanlis uyari: hicbir olay araliginda olmayan, isaretin [bas - 1, bit + 2] sn'si disinda baslayan
-      uyarilar / bu araliklar cikarilmis olcum suresi (dakika).
+      uyarilar / bu araliklar cikarilmis olcum suresi (dakika). Olcum araliginin ilk KARAR_GECIKME (2) sn'si
+      hem sayimdan hem sureden cikar (o anda baslayan uyarinin sesi aralik oncesinden olabilir).
     - Oranlar Wilson %95 araligiyla, KLIP sayisiyla (ayni klibin turlari ayri raporlanir).
 """
 import csv, math, os, re, statistics, subprocess, sys
@@ -27,6 +28,8 @@ from pathlib import Path
 ADIM, PEN = 0.5, 1.0
 BITIS_PAYI = 4.0          # bitis kurali uyariyi ses bittikten sonra ~4 sn uzatabilir (Dokuman Bolum 5)
 ISARET_ONCE, ISARET_SONRA = 1.0, 2.0
+KARAR_GECIKME = 2.0       # uyari, sesin basindan ~1-1,5 sn sonra baslar (2/3 pencere, karar pencere sonunda):
+                          # olcum araliginin ilk 2 sn'sinde baslayan uyarinin sesi aralik oncesinden olabilir -> sayilmaz, sureden de dusulur
 ALARM_EN_AZ = 8.0         # ALARM! olcusu yalniz sesi bu kadar suren kliplerde (T_yukselt)
 SINIFLAR = ["alarm", "arka_plan", "kapi_calma", "kapi_zili"]
 HEDEF = {"alarm": "TON", "kapi_zili": "TON", "kapi_calma": "KAPI"}
@@ -169,13 +172,14 @@ def olc(wav, calistirici, karar, hpf, rapor):
     # serbest yanlis uyari
     disla = [(o["bas"], o["bit"] + BITIS_PAYI) for o in klipler] + [(o["bas"] - ISARET_ONCE, o["bit"] + ISARET_SONRA) for o in isaret]
     disla.sort(); birlesik = []
+    k0 = kapsam["bas"] + KARAR_GECIKME
     for a, b in disla:
-        a, b = max(a, kapsam["bas"]), min(b, kapsam["bit"])
+        a, b = max(a, k0), min(b, kapsam["bit"])
         if b <= a: continue
         if birlesik and a <= birlesik[-1][1]: birlesik[-1][1] = max(birlesik[-1][1], b)
         else: birlesik.append([a, b])
-    sure = (kapsam["bit"] - kapsam["bas"]) - sum(b - a for a, b in birlesik)
-    serbest = [u for u in uyari if kapsam["bas"] <= u["bas"] <= kapsam["bit"] and not any(a <= u["bas"] <= b for a, b in birlesik)]
+    sure = (kapsam["bit"] - k0) - sum(b - a for a, b in birlesik)
+    serbest = [u for u in uyari if k0 <= u["bas"] <= kapsam["bit"] and not any(a <= u["bas"] <= b for a, b in birlesik)]
     yaz(f"- serbest yanlis uyari (olay/isaret araliklari disinda): {len(serbest)} uyari / {sure / 60:.2f} dk"
         + (f" = {len(serbest) / (sure / 60):.2f} / dk" if sure > 0 else ""))
     for u in serbest:
