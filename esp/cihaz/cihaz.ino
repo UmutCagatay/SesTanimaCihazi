@@ -2,7 +2,11 @@
 // Model: SesTanima-Model2, impulse 1 (temel, 1 sn), int8
 // Adim 2: karar kurali (karar.h) -> seri ciktida ">>> UYARI / ALARM! / BITTI" satirlari
 // v2.13: kayit zincirinden sonra yuksek geciren suzgec (hpf.h; v2.17: 30 Hz, once 100 Hz)
-//         (titresim ve OLED sonraki adimlarda)
+// v2.24 (Faz 4): uyari cikislari - titresim motoru (GPIO21) + OLED (SDA 8 / SCL 9)
+//   EKRAN VE TITRESIM YALNIZ UYARI ANINDA: sessizken ekran kapali (taramasi mikrofona ~84 Hz
+//   katlarinda cizirti katiyor; Dokuman Bolum 5-6). Uyari: surekli titresim + sesin adi;
+//   ALARM!'a yukselince kesik titresim (0,3 sn acik / 0,2 sn kapali). Ton ve kapi ayni anda: ton gosterilir.
+//   Motor ayri bir gorevde (ana dongu her pencerede ~0,2 sn modeli bekliyor; desen aksamasin).
 //
 // SUREKLI dinleme + kayan pencere ile siniflandirma
 //
@@ -17,11 +21,17 @@
 //   raw >> 11  ->  DC engelleyici  ->  x GAIN  ->  +-32767 kirp
 // Ardindan (yalniz cihazda, kayitlar suzgecsiz alinir):  ->  yuksek geciren (hpf.h, HPF_HZ = 30 Hz)  ->  +-32767 kirp
 //
-// Serial Monitor: 115200 baud. Ust kutuya bir sey yazip Enter'a basarsan
-// (ornek: "sessizlik", "hazir kayit") ciktiya ayirici etiket satiri basilir.
+// Serial Monitor: 115200 baud, satir sonu "Newline". Ust kutuya yazilan komutlar:
+//   cikis kapali / cikis acik : ekran + motoru kapatir / acar (karar ve log aynen surer; dongu testi icin)
+//   ekran dene                : ekrana 3 sn "ALARM!" yazar (motorsuz; ekran calisiyor mu denemesi)
+// (Kontrast denendi: bu panelde 1-207 arasi gorunur fark yok, 0 = sonuk -> kutuphanenin varsayilani kullanilir.)
+//   baska bir sey             : ciktiya ayirici etiket satiri ("----- ... -----")
 
 #include <SesTanima-Model2_inferencing.h>
 #include <ESP_I2S.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>       // Adafruit GFX 2.0.0
+#include <Adafruit_SSD1306.h>   // Adafruit SSD1306 2.5.18
 #include "karar.h"   // karar katmani (Dokuman Bolum 5); bilgisayarda test: python/karar_dogrula.py
 #include "hpf.h"     // yuksek geciren suzgec (Dokuman Bolum 12); PC calistirici ayni dosyayi kullanir
 
@@ -87,11 +97,106 @@ int iAlarm = -1, iZil = -1, iKapi = -1;   // sinif indeksleri (ilk sonucta etike
 
 static const char *tonAdi(uint8_t etiket) { return etiket == KR_ETIKET_ALARM ? "ALARM" : "KAPI ZILI"; }
 
+// --- Uyari cikislari (Faz 4, Dokuman v2.24) ---
+#define OLED_SDA  8
+#define OLED_SCL  9
+#define MOTOR_PIN 21               // 4 Aralik 2026: 4 -> 21 (19/20 USB hatti)
+#define KESIK_ACIK_MS   300        // ALARM! titresim deseni
+#define KESIK_KAPALI_MS 200
+#define EKRAN_DENE_MS   3000
+
+Adafruit_SSD1306 ekran(128, 64, &Wire, -1);
+bool ekranVar = false;             // OLED bulunamazsa cihaz yine calisir (yalniz titresim)
+bool cikisAcik = true;             // "cikis kapali" / "cikis acik"
+uint32_t ekranDeneBitis = 0;       // "ekran dene" suresi (millis)
+volatile uint8_t motorMod = 0;     // 0 kapali, 1 surekli, 2 kesik (ALARM!)
+
+enum { G_YOK = 0, G_ZIL, G_ALARM, G_YUKSELDI, G_KAPI };
+uint8_t gosterilen = G_YOK;
+
+// Motor gorevi: motorMod'a gore pini surer (10 ms'de bir bakar)
+void motorGorevi(void *arg) {
+  uint8_t onceki = 0;
+  uint32_t t0 = 0;
+  while (true) {
+    uint8_t m = motorMod;
+    if (m != onceki) { onceki = m; t0 = millis(); }   // desen her degisimde bastan (once acik)
+    bool acik = (m == 1) ||
+                (m == 2 && ((millis() - t0) % (KESIK_ACIK_MS + KESIK_KAPALI_MS)) < KESIK_ACIK_MS);
+    digitalWrite(MOTOR_PIN, acik ? HIGH : LOW);
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+static void ortaliYaz(const char *s, int y) {   // yazi boyu 3: harf 18 x 24 piksel
+  int x = (128 - (int)strlen(s) * 18) / 2;
+  ekran.setCursor(x < 0 ? 0 : x, y);
+  ekran.print(s);
+}
+
+// Ekrani g durumuna getirir. G_YOK: temizle + KAPAT (tarama durur, cizirti yok).
+void ekranYaz(uint8_t g) {
+  if (!ekranVar) return;
+  if (g == G_YOK) {
+    ekran.clearDisplay();
+    ekran.display();
+    ekran.ssd1306_command(SSD1306_DISPLAYOFF);
+    return;
+  }
+  ekran.clearDisplay();
+  ekran.setTextSize(3);
+  ekran.setTextColor(SSD1306_WHITE);
+  if (g == G_ZIL)            { ortaliYaz("KAPI", 4); ortaliYaz("ZILI", 36); }
+  else if (g == G_ALARM)     ortaliYaz("ALARM", 20);
+  else if (g == G_YUKSELDI)  ortaliYaz("ALARM!", 20);
+  else                       ortaliYaz("KAPI", 20);
+  ekran.display();                              // once icerik, sonra ac (eski icerik gorunmesin)
+  ekran.ssd1306_command(SSD1306_DISPLAYON);
+}
+
+// Karar durumuna gore ekran + motor (her pencereden sonra ve komutlardan sonra cagrilir)
+void cikislariGuncelle() {
+  uint8_t g = G_YOK, m = 0;
+  if (cikisAcik) {
+    if (karar.tonAktif) {                        // oncelik ton (Dokuman Bolum 5)
+      g = karar.yukseltildi ? G_YUKSELDI : (karar.etiket == KR_ETIKET_ALARM ? G_ALARM : G_ZIL);
+      m = karar.yukseltildi ? 2 : 1;
+    } else if (karar.kapiAktif) {
+      g = G_KAPI;
+      m = 1;
+    }
+  }
+  if (g == G_YOK && (int32_t)(ekranDeneBitis - millis()) > 0) g = G_YUKSELDI;   // "ekran dene" (motorsuz)
+  motorMod = m;
+  if (g != gosterilen) { ekranYaz(g); gosterilen = g; }
+}
+
 void setup() {
+  // Motor pini en basta LOW: acilista motor kendiliginden donmesin.
+  pinMode(MOTOR_PIN, OUTPUT);
+  digitalWrite(MOTOR_PIN, LOW);
+
   Serial.begin(115200);
   delay(500);
   Serial.println();
-  Serial.println("=== Faz 2 / cihaz: Model2 temel, W = 1 sn, S = 0.5 sn ===");
+  Serial.println("=== Faz 4 / cihaz: Model2 temel, W = 1 sn, S = 0.5 sn, titresim + OLED ===");
+
+  // OLED: acilista 1 sn "HAZIR", sonra kapali (yalniz uyari aninda acilir)
+  Wire.begin(OLED_SDA, OLED_SCL);
+  ekranVar = ekran.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  if (ekranVar) {
+    ekran.clearDisplay();
+    ekran.setTextSize(3);
+    ekran.setTextColor(SSD1306_WHITE);
+    ortaliYaz("HAZIR", 20);
+    ekran.display();
+    delay(1000);
+    ekranYaz(G_YOK);
+    Serial.println("OLED: tamam (sessizken kapali)");
+  } else {
+    Serial.println("UYARI: OLED bulunamadi - yalniz titresim");
+  }
+  xTaskCreatePinnedToCore(motorGorevi, "motor", 2048, NULL, 2, NULL, 1);
   ei_printf("Pencere: %d ornek, %d Hz, %d sinif\n",
             EI_CLASSIFIER_RAW_SAMPLE_COUNT, EI_CLASSIFIER_FREQUENCY, EI_CLASSIFIER_LABEL_COUNT);
 
@@ -119,7 +224,17 @@ void loop() {
   if (Serial.available()) {
     String e = Serial.readStringUntil('\n');
     e.trim();
-    if (e.length()) Serial.printf("----- %s -----\n", e.c_str());
+    if (e == "cikis kapali" || e == "cikis acik") {
+      cikisAcik = (e == "cikis acik");
+      Serial.printf(">>> CIKIS: %s\n", cikisAcik ? "acik" : "kapali");
+      cikislariGuncelle();
+    } else if (e == "ekran dene") {
+      ekranDeneBitis = millis() + EKRAN_DENE_MS;
+      Serial.printf(">>> EKRAN DENE: %d sn\n", EKRAN_DENE_MS / 1000);
+      cikislariGuncelle();
+    } else if (e.length()) {
+      Serial.printf("----- %s -----\n", e.c_str());
+    }
   }
 
   // 1) Bir sonraki pencerenin sesi gelene kadar bekle
@@ -202,4 +317,7 @@ void loop() {
   if (olay & KR_OLAY_TON_BASLADI) Serial.printf(">>> UYARI: %s\n", tonAdi(karar.etiket));
   if (olay & KR_OLAY_YUKSELDI)    Serial.println(">>> ALARM!");
   if (olay & KR_OLAY_KAPI_BASLADI) Serial.println(">>> UYARI: KAPI");
+
+  // 6) Uyari cikislari: ekran + titresim yalniz uyari aninda
+  cikislariGuncelle();
 }
