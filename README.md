@@ -4,11 +4,10 @@
 kapı zili, kapı çalma) ESP32-S3 üzerinde, internete bağlanmadan tanıyıp
 titreşim + LED/OLED ile uyaran gömülü Edge AI (TinyML) cihazı. Lisans tasarım tezi.
 
-> Durum: geliştirme aşamasında. Ses kayıt zinciri ve sürekli dinleme iskeleti çalışıyor.
-> Model: 3 sınıf + arka plan, 1 sn pencere (pencere bazında test doğruluğu %75,8).
-> Üstünde süreye dayalı bir karar katmanı var: ses duyulunca titreşim, ses ~8 sn sürerse
-> ekranda "ALARM" (alarm zilden farklı olarak susmaz). Simülasyonda test kümesindeki
-> 10 alarm kaydının 10'unda uyarı verildi. Sırada: modelin ve kuralın karta indirilmesi.
+> Durum: geliştirme aşamasında. Model (3 sınıf + arka plan, 1 sn pencere) kartta çalışıyor;
+> üstünde süreye dayalı bir karar katmanı var: ses duyulunca titreşim + ekranda sesin adı,
+> ses ~8 sn sürerse ekranda "ALARM!" (alarm zilden farklı olarak susmaz). Ekran ve titreşim
+> yalnız uyarı anında çalışır. Sırada: cihazın kendi mikrofonuyla toplanan veriyle yeniden eğitim.
 
 ## Donanım
 - ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB PSRAM)
@@ -19,27 +18,27 @@ titreşim + LED/OLED ile uyaran gömülü Edge AI (TinyML) cihazı. Lisans tasar
 |---|---|
 | Mikrofon SCK / WS / SD | 5 / 6 / 7 (L/R → GND) |
 | OLED SDA / SCL | 8 / 9 |
-| Titreşim sinyal | 4 |
+| Titreşim sinyal | 21 |
 
 ## Klasör yapısı
 ```
-esp/                Arduino sketch'leri (klasör adı = .ino adı olmak ZORUNDA)
-  kayit_akisi/      Mikrofon -> UART ham ses akışı (python/kaydet.py ile)
-  static_buffer/    Edge Impulse kütüphanesini sabit veriyle test (Faz 0)
-  canli_test_2a/    Mikrofon -> sınıflandırma, sırayla (1 sn kaydet, sonra sınıflandır)
-  canli_test_2b/    Sürekli dinleme (çekirdek 0) + kayan pencere sınıflandırma (çekirdek 1)
-python/             Bilgisayar tarafı betikler
-  kaydet.py         Karttan UART ile WAV kaydı
-  analiz.py         WAV kontrolü (hizalama, kırpma, DC, dBFS)
-  freesound_indir.py  FSD50K'dan seçilen klipleri Freesound'dan indirir
-  freesound_ara.py    Freesound'da gerçek duman alarmı kayıtlarını arar/indirir
-  hazirla.py        Bütün kaynakları 16 kHz, 1 sn'lik etiketli parçalara çevirir
-  ei_yukle.py       Parçaları Edge Impulse projesine yükler
-  etiket_listesi.py FSD50K kliplerinin etiket kontrol listesi
-  ei_test_tahminleri.py  Edge Impulse test sonuçlarını (pencere olasılıkları) CSV'ye indirir
-  karar_simulasyonu.py   Karar katmanını (süreye dayalı yükseltme) test tahminleri üzerinde,
-                         kayıt (olay) bazında ölçer
+esp/                  Arduino sketch'leri (klasör adı = .ino adı olmak ZORUNDA)
+  kayit_akisi/        Mikrofon -> UART ham ses akışı (python/kayit/kaydet.py ile)
+  cihaz/              Cihaz yazılımı: model + yüksek geçiren süzgeç (hpf.h) + karar kuralı (karar.h)
+                      + titreşim ve OLED (yalnız uyarı anında)
+  zemin_testi/        kayit_akisi ile aynı ses akışı + OLED / motor açık (zemin ölçümü)
+  static_buffer/      Edge Impulse kütüphanesini sabit veriyle test (Faz 0)
+  canli_test_2a/ 2b/  İlk canlı testler (Faz 0)
+pc/                   Aynı modeli ve süzgeci bilgisayarda WAV üzerinde çalıştıran program
+test/karar_test.c     karar.h'yi bilgisayarda çalıştırır (Python simülasyonuyla karşılaştırma)
+python/
+  yollar.py           Bütün klasör yolları tek yerde (depo dışındaki veri/kayıt klasörleri)
+  veri_hazirlama/     Veri setlerinden klip seçme/indirme, eğitim parçalarına dönüştürme (hazirla.py)
+  kayit/              Cihazla kayıt (kaydet.py), çalma listeleri, otomatik etiketleme, kayıt kontrolü
+  olcum/              Kayıtlarda model + karar kuralı ölçümü (olc.py), karar kuralı simülasyonu
+  edge_impulse/       Edge Impulse'a yükleme, test tahminlerini indirme
 ```
+Betikler depo kökünden çalıştırılır, örnek: `python python/kayit/kaydet.py etiket 5`.
 
 ## Ses kayıt zinciri
 `INMP441 → I2S 32-bit → raw >> 11 → DC engelleyici (a = 0,995) → × GAIN 0.1 → ±32767 kırp → [0xAA 0x55] + 512 örnek → UART 460.800`
@@ -52,20 +51,22 @@ bir örneğin ortasından okumaya başlamasını (byte kayması) önler.
    Flash: **16MB / QIO**, USB CDC On Boot: **Disabled**. `esp/kayit_akisi` yüklenir.
 2. Sanal ortam (kütüphaneler genel Python'a kurulmaz):
    `python -m venv .venv` → `.venv\Scripts\activate` → `pip install -r python/requirements.txt`
-3. Serial Monitor KAPALI iken: `python python/kaydet.py etiket` → 5 sn kayıt.
-   WAV dosyaları depo **dışına** (`../Kayitlar/yeni/`) yazılır; yolu `kaydet.py`
-   içindeki `KLASOR` satırından değiştirebilirsiniz.
+3. Serial Monitor KAPALI iken: `python python/kayit/kaydet.py etiket` → 5 sn kayıt.
+   WAV dosyaları depo **dışına** (`../Kayitlar/yeni/`) yazılır; klasörler `python/yollar.py`'de.
 
 ## Veri hattı (model eğitimi için)
-Veri setleri ve anahtarlar depo **dışında**, bir üst klasörde (`../Veri/`, `../*_anahtar.txt`).
-1. ESC-50 ve FSD50K etiket dosyaları elle indirilir (`../Veri/ESC-50-master/`, `../Veri/FSD50K/`).
-2. `freesound_indir.py` ve `freesound_ara.py indir` — Freesound API anahtarı: `../freesound_anahtar.txt`.
-3. `hazirla.py` → `../Veri/hazir_v3/{train,test}/<etiket>.<kaynak>.<no>.wav`
-   (16 kHz mono, seviye kayıtlarımıza yaklaştırılır, sessiz parçalar atılır, eğitim/test kayıt bazında).
-4. `ei_yukle.py` — Edge Impulse proje API anahtarı: `../ei_anahtar_<proje>.txt`.
-5. Studio'da test (Classify all) → `ei_test_tahminleri.py` → `../Veri/test_tahminleri_<proje>.csv`
-   → `karar_simulasyonu.py` → `../Olcumler/karar_simulasyonu_<sürüm>.txt`.
-Kullanılan veri setleri: ESC-50 (Piczak, 2015), FSD50K (Fonseca vd., 2022), Freesound.org.
+Veri setleri, kayıtlar ve API anahtarları depo **dışında**, bir üst klasörde (yollar: `python/yollar.py`):
+`../Veri/ham/` (indirilen setler) · `../Veri/kararlar/` (elle verilen veri kararları) ·
+`../Veri/hazir/` (üretilen parçalar) · `../Kayitlar/` (test / dogrulama / egitim) · `../anahtarlar/`.
+1. ESC-50 ve FSD50K etiket dosyaları elle indirilir (`../Veri/ham/`).
+2. `veri_hazirlama/freesound_indir.py`, `freesound_ara.py indir` — Freesound API anahtarı `../anahtarlar/`.
+3. `veri_hazirlama/hazirla.py` → `../Veri/hazir/<sürüm>/{train,test}/<etiket>.<kaynak>.<no>.wav`
+   (16 kHz mono, yüksek geçiren süzgeç, seviye kayıtlarımıza yaklaştırılır, sessiz parçalar atılır,
+   eğitim/test kayıt bazında).
+4. `edge_impulse/ei_yukle.py` — Edge Impulse proje API anahtarı `../anahtarlar/`.
+5. Cihaz kayıtları: `kayit/calma_listesi.py` → `kayit/kaydet.py` → `kayit/etiketle.py` → `olcum/olc.py`.
+Kullanılan veri setleri: ESC-50 (Piczak, 2015), FSD50K (Fonseca vd., 2022), Freesound.org,
+Common Voice Türkçe (Mozilla).
 
 ## Edge Impulse notu
 ESP32-S3'te ESP-NN hızlandırması sinir ağı çıktısını bozuyordu. Kütüphanenin

@@ -6,12 +6,12 @@ Kullanim:  python calma_listesi.py test      (Oturum 1: cihaz test kumesi - DEGI
   Faz 5 (5 Aralik 2026, Dokuman v2.28):
            egitim_yakin      laptoptan, ~70 cm (kaydet.py --cal)       egitim_uzak  telefondan, 2,5 m, 7/15
            yuksek            telefon EN YUKSEK seste, 10-20 cm (egitim tarafi alarm + zil)
-           dogrulama         telefondan, ~70 cm, 10/15 (egitime GIRMEYEN klipler, Veri/dogrulama_klipleri.csv)
+           dogrulama         telefondan, ~70 cm, 10/15 (egitime GIRMEYEN klipler, Veri/kararlar/dogrulama_klipleri.csv)
            dogrulama_yuksek  dogrulama alarmlari, telefon en yuksek seste, 10-20 cm
            cv_egitim_1 / cv_egitim_2   Common Voice E_telefon yarilari (1: laptop, 2: telefon)
            cv_dogrulama      Common Voice D (telefon)      cv_test   Common Voice T (ek konusma testi, telefon, kullanicinin odasi)
-Cikti (depo DISI, kisisel):  Kayitlar\\calma_listeleri\\liste_<kume>.wav  (48 kHz, telefona atilir)
-                             Kayitlar\\calma_listeleri\\liste_<kume>.csv  (zaman cizelgesi -> etiketle.py)
+Cikti (depo DISI, kisisel):  Kayitlar\\calma_listeleri\\<rol>\\liste_<kume>.wav  (48 kHz, telefona atilir)
+                             Kayitlar\\calma_listeleri\\<rol>\\liste_<kume>.csv  (zaman cizelgesi -> etiketle.py)
 
 Neden boyle:
  - Klipler hazirla.py'nin AYNI egitim/test bolmesinden secilir (bolum()) -> test tarafi klipler
@@ -22,7 +22,7 @@ Neden boyle:
    Son seviyeyi telefonun ses ayari belirler.
  - Klip sonrasi 6 sn sessizlik: uyari bitis kurali sesi ~4 sn uzatabilir, sonraki klibe tasmasin.
  - Kapi: yalniz gercek kapi klipleri (ESC-50 door_wood_knock + FSD50K'da basliginda "door" gecenler).
- - Kendi kayitlarimiz (Kayitlar\\noise_floor) listeye girmez.
+ - Kendi kayitlarimiz (Kayitlar\\tani_deneme\\noise_floor) listeye girmez.
  - v2.16: ARKA PLAN klipleri de telefondan calinir (ESC-50 ev sesleri, tarafini izler). Hedef sesler hep
    telefondan, arka plan hic telefondan gelmezse model "telefon sesi = hedef ses" kisayolunu ogrenebilir.
    Test listesinde bu kisayolu OLCMEK icin, egitim listesinde KIRMAK icin. Kategoriler sirayla donulur
@@ -33,10 +33,21 @@ from pathlib import Path
 import numpy as np, soundfile as sf, soxr
 from scipy.signal import chirp
 
-import hazirla as H
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # python\ -> ortak yollar.py
+import yollar as Y
+from veri_hazirlama import hazirla as H
 
 FS, FS_CIKIS = H.FS, 48000
-KLASOR = H.TASARIM / "Kayitlar" / "calma_listeleri"
+KLASOR = Y.CALMA
+# Her liste rolune gore alt klasore: test (egitime asla) / egitim / dogrulama / deneme
+KUME_ROL = {"test": "test", "cv_test": "test", "deneme": "deneme",
+            "egitim_yakin": "egitim", "egitim_uzak": "egitim", "yuksek": "egitim", "cv_egitim_1": "egitim", "cv_egitim_2": "egitim",
+            "dogrulama": "dogrulama", "dogrulama_yuksek": "dogrulama", "cv_dogrulama": "dogrulama"}
+
+def liste_yolu(kume, uzanti):
+    d = KLASOR / KUME_ROL[kume]
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"liste_{kume}.{uzanti}"
 
 # kume -> sinif -> (bolum, en_fazla_klip (None = hepsi), en_uzun_sn)
 SECIM = {
@@ -52,7 +63,9 @@ SECIM = {
 # (792484, 245025), biri gidince egitimde neredeyse hic kalmaz (testte 404161 var).
 DOGRULAMA_ALARM = {"fs345497", "fs155006", "aile_panel", "fs124734"}
 DOGRULAMA_SAYI = {"kapi_zili": 8, "kapi_calma": 4, "arka_plan": 12}   # arka plan: ESC-50 her kategoriden 1
-DOGRULAMA_CSV = H.VERI / "dogrulama_klipleri.csv"
+# Zil ve kapi dogrulamasi yalniz kardesi olmayan kliplerden (yukleyicinin bu sinifta baska kaydi yok; tek_kayitli()):
+# ilk secimde 8 dogrulama zilinin 6'sinin kardesi egitimdeydi (5 Aralik 2026, Gunluk 13).
+DOGRULAMA_CSV = Y.KARARLAR / "dogrulama_klipleri.csv"
 EGITIM_SAYI = {"alarm": (None, 20), "kapi_zili": (40, 12), "kapi_calma": (20, 6), "arka_plan": (60, 5)}  # (adet, en_uzun sn)
 YUKSEK_SAYI = {"alarm": (8, 12), "kapi_zili": (8, 12)}           # kisa tutulur (kulak, ev); egitim tarafindan
 ESC50_KATEGORI = [k for k, v in H.ESC50_SINIF.items() if v == "arka_plan"]
@@ -110,11 +123,32 @@ def hazirla_klip(x, en_uzun):
     return x.astype(np.float32), ara
 
 def kapi_kelimeli():
-    """FSD50K kapi kliplerinden basliginda/etiketinde kapi gecenler (Veri\\kapi_kontrol.csv)."""
+    """FSD50K kapi kliplerinden basliginda/etiketinde kapi gecenler (Veri\\kararlar\\kapi_kontrol.csv)."""
     s = set()
-    for r in csv.DictReader(open(H.VERI / "kapi_kontrol.csv", encoding="utf-8-sig"), delimiter=";"):
+    for r in csv.DictReader(open(Y.KARARLAR / "kapi_kontrol.csv", encoding="utf-8-sig"), delimiter=";"):
         if r["kapi_kelimesi"].strip().lower() == "evet": s.add(r["id"])
     return s
+
+def yukleyici_sayilari():
+    """Freesound yukleyicisi (FSD50K_secim/liste.csv 'kullanici') ve sinif basina yukleyicinin klip sayisi (egitim + test).
+    Ayni kisinin ayni siniftaki kayitlari cogu zaman ayni cihaz: ayni zilin perdesi degistirilmis kopyalari, ayni kapiya
+    art arda vurus kayitlari ('kardes' kayitlar). Dosya bazinda bolununce iki tarafa dusup dogrulamayi iyimser yapar."""
+    yuk = {r["freesound_id"]: r["kullanici"] for r in
+           csv.DictReader(open(H.VERI / "FSD50K_secim" / "liste.csv", encoding="utf-8"))}
+    say = {}
+    for s in ("kapi_zili", "kapi_calma"):
+        for p in (H.VERI / "FSD50K_secim" / s).glob("*.mp3"):
+            u = yuk.get(p.stem)
+            if u: say[(s, u)] = say.get((s, u), 0) + 1
+    return yuk, say
+
+def tek_kayitli(p, sinif, yuk_say):
+    """Dogrulamaya yalniz bu sinifta TEK kaydi olan yukleyicinin klibi girer. ESC-50 klibinin yukleyicisi yerelde
+    bilinmiyor -> alinmaz."""
+    yuk, say = yuk_say
+    if "FSD50K_secim" not in str(p): return False
+    u = yuk.get(p.stem)
+    return u is not None and say.get((sinif, u), 0) == 1
 
 def esc50_kategori():
     """ESC-50 dosya adi -> kategori (arka planda kategorileri sirayla donmek icin)."""
@@ -174,10 +208,12 @@ def dogrulama_secimi(ad):
     hoparlor testinde calindi) secilmez. Sabit sira -> her calistirmada ayni secim."""
     deneme = {a for _, _, a, _ in sec("deneme")}
     d = {"alarm": [t for t in ad["alarm"] if t[1] in DOGRULAMA_ALARM]}
+    yuk = yukleyici_sayilari()
     for s in ("kapi_zili", "kapi_calma"):
         d[s], gor = [], set()
         for p, a in ad[s]:
             if a in deneme or a in gor: continue
+            if not tek_kayitli(p, s, yuk): continue      # kardes kaydi olabilen klip dogrulamaya girmez (5 Aralik 2026)
             gor.add(a); d[s].append((p, a))
             if len(d[s]) == DOGRULAMA_SAYI[s]: break
     d["arka_plan"] = kategoriye_yay([t for t in ad["arka_plan"] if t[1] not in deneme], DOGRULAMA_SAYI["arka_plan"])
@@ -228,7 +264,7 @@ def cv_listesi(kume):
 
 def yaz_liste(kume, y, sat, t):
     y48 = soxr.resample(y, FS, FS_CIKIS, quality="HQ")
-    wav, cz = KLASOR / f"liste_{kume}.wav", KLASOR / f"liste_{kume}.csv"
+    wav, cz = liste_yolu(kume, "wav"), liste_yolu(kume, "csv")
     sf.write(str(wav), np.clip(y48, -1, 1), FS_CIKIS, subtype="PCM_16")
     with open(cz, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(sat[0])); w.writeheader(); w.writerows(sat)
@@ -271,7 +307,7 @@ def main():
     sessiz(SON_SN)
     y = np.concatenate(parca)
     y48 = soxr.resample(y, FS, FS_CIKIS, quality="HQ")
-    wav, cz = KLASOR / f"liste_{kume}.wav", KLASOR / f"liste_{kume}.csv"
+    wav, cz = liste_yolu(kume, "wav"), liste_yolu(kume, "csv")
     sf.write(str(wav), np.clip(y48, -1, 1), FS_CIKIS, subtype="PCM_16")
     with open(cz, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(sat[0])); w.writeheader(); w.writerows(sat)

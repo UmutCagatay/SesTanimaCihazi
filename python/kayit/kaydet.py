@@ -22,7 +22,7 @@ PAKET = BLOK * 2    # paketteki ses byte'i (16-bit = 2 byte/ornek)
 # --cal <dosya.wav> verilirse liste LAPTOPUN hoparlorunden calinir: karttan ilk ses paketi geldigi an baslar
 # (kullanici laptopa dokunmaz, "8 sn icinde bas" adimi yok). Listenin basinda 10 sn sessizlik + isaret sesi
 # oldugu icin etiketle.py kaymayi yine isaretten bulur. Verilmezse eski yol: telefonda el ile CAL.
-# Ornek: python kaydet.py egitim_yakin 1150 oturum2_egitim --cal ..\..\Kayitlar\calma_listeleri\liste_egitim_yakin.wav
+# Ornek: python python\kayit\kaydet.py B1_egitim_yakin 900 egitim --cal ..\Kayitlar\calma_listeleri\egitim\liste_egitim_yakin.wav
 CAL = None
 if "--cal" in sys.argv:
     i = sys.argv.index("--cal")
@@ -53,12 +53,17 @@ if "--bekle" in sys.argv:
 # --- kayit klasoru ---
 # Ses kayitlari kisisel veridir ve depoya GIRMEZ: depo klasorunun DISINDA,
 # bir ust klasordeki Kayitlar/ altina yazilir. Varsayilan alt klasor: yeni (depo/../Kayitlar/yeni).
-# Ucuncu arguman verilirse o alt klasore (yoksa olusturulur), ornek: oturum1_test -> Kayitlar/oturum1_test.
+# Ucuncu arguman verilirse o alt klasore (yoksa olusturulur), ornek: egitim -> Kayitlar/egitim, test/ek_konusma.
+# Roller (klasor adi = rol): test (egitime ASLA) · dogrulama (egitime girmez) · egitim · tani_deneme (hicbir yere).
 # Script hangi klasorden calistirilirsa calistirilsin yer degismez.
-KAYITLAR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Kayitlar"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # python\ -> ortak yollar.py
+import yollar as Y
+KAYITLAR = str(Y.KAYITLAR)
 alt = sys.argv[3] if len(sys.argv) > 3 else "yeni"
-if not alt.replace("_", "").isalnum():
-    raise SystemExit("Klasor adi yalniz harf, rakam ve _ olmali, ornek: oturum1_test")
+parcalar = alt.replace("\\", "/").split("/")
+if len(parcalar) > 2 or not all(p.replace("_", "").isalnum() for p in parcalar):
+    raise SystemExit("Klasor: harf, rakam ve _ ; en fazla bir alt seviye. Ornek: egitim, dogrulama, test/ek_konusma")
+alt = os.path.join(*parcalar)
 KLASOR = os.path.join(KAYITLAR, alt)
 os.makedirs(KLASOR, exist_ok=True)
 
@@ -66,7 +71,7 @@ os.makedirs(KLASOR, exist_ok=True)
 # Etiketli kullanim:  python kaydet.py g02_alkis   -> kayit_g02_alkis.wav
 # Etiketsiz kullanim: python kaydet.py             -> kayit_1.wav, kayit_2.wav ...
 # Sureli kullanim:    python kaydet.py sarj_takili 30  -> 30 sn kayit (varsayilan 5 sn)
-# Klasorlu kullanim:  python kaydet.py test_A1_yakin 758 oturum1_test -> Kayitlar/oturum1_test/kayit_test_A1_yakin.wav
+# Klasorlu kullanim:  python kaydet.py B1_egitim_yakin 900 egitim -> Kayitlar/egitim/kayit_B1_egitim_yakin.wav
 # Secenekler (sira onemsiz):  --cal <liste.wav> (laptoptan cal)  ·  --bekle <sn> (Enter'dan sonra bekle, sonra basla)
 etiket = sys.argv[1] if len(sys.argv) > 1 else ""
 if len(sys.argv) > 2:

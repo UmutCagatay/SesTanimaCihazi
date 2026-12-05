@@ -2,19 +2,21 @@
 (yuksek kaliteli on izleme, mp3).
 
 Kullanim:  python arka_plan_indir.py
-- Liste:   Veri/FSD50K_arka_plan/secim.csv
-- Cikti:   Veri/FSD50K_arka_plan/<klasor>/<freesound_id>.mp3
-           Veri/FSD50K_arka_plan/indirilen.csv (sure, kullanici, lisans)
-- API anahtari: C:/Projeler/Tasarim/freesound_anahtar.txt (depo DISINDA)
+- Liste:   Veri/ham/FSD50K_arka_plan/secim.csv
+- Cikti:   Veri/ham/FSD50K_arka_plan/<klasor>/<freesound_id>.mp3
+           Veri/ham/FSD50K_arka_plan/indirilen.csv (sure, kullanici, lisans)
+- API anahtari: C:/Projeler/Tasarim/anahtarlar/freesound_anahtar.txt (depo DISINDA)
 - Yarida kalirsa tekrar calistir: inmis dosyalari atlar. Gunluk istek siniri
   dolarsa (HTTP 429) durur; ertesi gun tekrar calistirilir.
 """
 import csv, json, sys, time, urllib.request, urllib.error
 from pathlib import Path
 
-TASARIM = Path(__file__).resolve().parents[2]
-KLASOR = TASARIM / "Veri" / "FSD50K_arka_plan"
-ANAHTAR = (TASARIM / "freesound_anahtar.txt").read_text(encoding="utf-8").strip()
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # python\ -> ortak yollar.py
+import yollar as Y
+TASARIM = Y.TASARIM
+KLASOR = Y.HAM / "FSD50K_arka_plan"
+ANAHTAR = Y.anahtar("freesound_anahtar.txt")
 
 def api(url):
     istek = urllib.request.Request(url, headers={"Authorization": f"Token {ANAHTAR}"})

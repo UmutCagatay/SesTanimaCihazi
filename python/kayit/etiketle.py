@@ -23,7 +23,7 @@ Nasil:
 
 --vurus (v2.16): calma listesi olmayan gercek kapi kaydi. 10 ms cercevelerde (100 Hz suzgecli) bir cerceve
     hem oda tabanindan (kaydin %20'lik dilimi) en az TABAN_PAY dB yuksekse hem de ONCEKI 0,5 SN'NIN MEDYANINA
-    gore en az SICRAMA dB ziplamissa VURUS. Esikler KENDI eski kayitlarimizdan (Kayitlar\noise_floor
+    gore en az SICRAMA dB ziplamissa VURUS. Esikler KENDI eski kayitlarimizdan (Kayitlar\tani_deneme\noise_floor
     + tani kayitlari A-E) olculdu: vuruslar tabandan 29-44 dB yuksek, medyana gore sicrama 26-44 dB;
     sessiz odada medyana gore en buyuk sicrama 7,9 dB, en yuksek cerceve taban + 17 dB.
     (2 Aralik: ilk surum "onceki 30 ms'nin en yuksegi"ne gore olcuyordu; zemini hizla dalgalanan kayitlarda
@@ -44,7 +44,9 @@ from pathlib import Path
 import numpy as np, soundfile as sf
 from scipy.signal import lfilter, fftconvolve
 
-import hazirla as H
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # python\ -> ortak yollar.py
+import yollar as Y
+from veri_hazirlama import hazirla as H
 from calma_listesi import isaret
 
 FS = H.FS

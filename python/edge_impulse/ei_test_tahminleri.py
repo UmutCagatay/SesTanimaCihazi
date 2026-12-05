@@ -1,7 +1,7 @@
 """Edge Impulse 'Classify all' test sonuclarini (pencere olasiliklari) CSV'ye indirir.
 
 Kullanim (depo kokunde, .venv aktif):
-    python python\\ei_test_tahminleri.py --proje 1176291 --impulse 1 --anahtar ..\\ei_anahtar_model2.txt --cikti ..\\Veri\\test_tahminleri_model2.csv
+    python python\\edge_impulse\\ei_test_tahminleri.py --proje 1176291 --impulse 1 --anahtar ..\\anahtarlar\\ei_anahtar_model2.txt --cikti ..\\Olcumler\\faz1_model\\test_tahminleri_model2.csv
 
 Not: Studio'da Model testing -> Classify all daha once calistirilmis olmali.
 Cikti sutunlari: dosya, etiket, kayit, sira, alarm, arka_plan, kapi_calma, kapi_zili

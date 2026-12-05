@@ -34,7 +34,9 @@ ALARM_EN_AZ = 8.0         # ALARM! olcusu yalniz sesi bu kadar suren kliplerde (
 SINIFLAR = ["alarm", "arka_plan", "kapi_calma", "kapi_zili"]
 HEDEF = {"alarm": "TON", "kapi_zili": "TON", "kapi_calma": "KAPI"}
 EV = Path.home()
-VARSAYILAN_RAPOR = Path(__file__).resolve().parents[2] / "Olcumler" / "faz3_cihaz"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # python\ -> ortak yollar.py
+import yollar as Y
+VARSAYILAN_RAPOR = Y.OLCUMLER / "faz3_cihaz"
 
 def wilson(k, n, z=1.96):
     if n == 0: return float("nan"), float("nan")

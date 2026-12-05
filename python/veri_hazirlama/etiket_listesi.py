@@ -3,22 +3,24 @@
 HICBIR DOSYAYI SILMEZ / TASIMAZ - sadece kontrol listesi uretir.
 
 Kullanim:  python etiket_listesi.py
-- API anahtari: C:\\Projeler\\Tasarim\\freesound_anahtar.txt (depo DISINDA)
-- Girdi:  Veri\\FSD50K_secim\\liste.csv, Veri\\hazir_v2\\{train,test}\\ (egitim/test tarafi icin)
-- Cikti:  Veri\\etiket_kontrol.csv  (Excel icin ';' ayracli, UTF-8 BOM)
-- Onbellek: Veri\\etiket_kontrol_onbellek.json (yarida kalirsa tekrar calistir: kaldigi yerden devam)
+- API anahtari: C:\\Projeler\\Tasarim\\anahtarlar\\freesound_anahtar.txt (depo DISINDA)
+- Girdi:  Veri\\ham\\FSD50K_secim\\liste.csv, Veri\\hazir\\hazir_v2\\{train,test}\\ (egitim/test tarafi icin)
+- Cikti:  Veri\\kararlar\\etiket_kontrol.csv  (Excel icin ';' ayracli, UTF-8 BOM)
+- Onbellek: Veri\\kararlar\\etiket_kontrol_onbellek.json (yarida kalirsa tekrar calistir: kaldigi yerden devam)
 - Sinif tanimlari: PROJE_DOKUMANI.md Bolum 3 (v2.1)
 """
-import csv, json, re, time, urllib.request, urllib.error
+import csv, json, re, sys, time, urllib.request, urllib.error
 from pathlib import Path
 
-TASARIM = Path(__file__).resolve().parents[2]          # C:\Projeler\Tasarim
-VERI = TASARIM / "Veri"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # python\ -> ortak yollar.py
+import yollar as Y
+TASARIM = Y.TASARIM
+VERI = Y.HAM
 LISTE = VERI / "FSD50K_secim" / "liste.csv"
-HAZIR = VERI / "hazir_v2"
-CIKTI = VERI / "etiket_kontrol.csv"
-ONBELLEK = VERI / "etiket_kontrol_onbellek.json"
-ANAHTAR = (TASARIM / "freesound_anahtar.txt").read_text(encoding="utf-8").strip()
+HAZIR = Y.HAZIR / "hazir_v2"     # 29 Kasim 2026 silindi; betik tarihce
+CIKTI = Y.KARARLAR / "etiket_kontrol.csv"
+ONBELLEK = Y.KARARLAR / "etiket_kontrol_onbellek.json"
+ANAHTAR = Y.anahtar("freesound_anahtar.txt")
 SINIFLAR = ["alarm", "siren", "kapi_zili"]
 
 # On isaret kurallari (kucuk harf, TAM KELIME; '*' ile biten = kok, devami serbest:

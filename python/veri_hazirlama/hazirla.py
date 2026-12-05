@@ -1,16 +1,16 @@
 """Butun kaynaklari Edge Impulse'a yuklenecek 1 sn'lik (v4: 2 sn) parcalara donusturur.
 
 Kullanim:  python hazirla.py          (once: pip install -r requirements.txt; v5'ten beri scipy de gerekli)
-Cikti:     C:\\Projeler\\Tasarim\\Veri\\hazir\\train\\<sinif>.<kaynak>.<no>.wav
-           C:\\Projeler\\Tasarim\\Veri\\hazir\\test\\...
-           C:\\Projeler\\Tasarim\\Veri\\hazir\\ozet.csv
+Cikti:     C:\\Projeler\\Tasarim\\Veri\\hazir\\<SURUM>\\train\\<sinif>.<kaynak>.<no>.wav
+           C:\\Projeler\\Tasarim\\Veri\\hazir\\<SURUM>\\test\\...
+           C:\\Projeler\\Tasarim\\Veri\\hazir\\<SURUM>\\ozet.csv
 Dosya adinin ilk kismi (ilk noktaya kadar) = etiket -> Edge Impulse adi okuyup etiketler.
 
 Her kaynak dosya icin:
  (Uretilen/sentetik alarm sesleri 26 Kasim'da cikarildi: gercekci degildi.)
  1. Oku -> mono -> 16 kHz (soxr, dogru suzgecle)
  2. Seviye: hazir klipler bizim kisik kayitlarimiza yaklastirilir (tepe -30..-10 dBFS, rastgele).
-    Kendi kayitlarimiz (Kayitlar\\noise_floor) oldugu gibi kalir.
+    Kendi kayitlarimiz (Kayitlar\\tani_deneme\\noise_floor) oldugu gibi kalir.
  3. 1 sn pencere, 0,5 sn kaydirma. Hedef seslerde SESSIZ pencereler atilir
     (pencere enerjisi, dosyanin en guclu penceresinden 20 dB'den fazla dusukse).
     Arka planda hepsi kalir.
@@ -31,10 +31,10 @@ v5 (HAZIRLANIYOR - 30 Kasim 2026, Dokuman v2.13). Cikti hazir_v5; hazir_v3 (kull
  - EKLENDI: yuksek geciren suzgec (v2.17: 30 Hz, once 100 Hz), cihazdakinin aynisi (esp/cihaz/hpf.h: 2. derece Butterworth,
    RBJ biquad, Q = 1/sqrt(2)). Butun kaynaklara, 16 kHz'e donusumden sonra, seviye esitlemeden ONCE.
    Kendi kayitlarimiz suzgecsiz alindigi icin onlara da uygulanir. HPF_HZ = 0 -> kapali (v3 ile ayni).
- - SONRA EKLENECEK: kapi verisi temizligi (Veri\kapi_kontrol.csv), "kapi parcasinda vurus olmali" kurali,
+ - SONRA EKLENECEK: kapi verisi temizligi (Veri\\kararlar\\kapi_temizlik.csv), "kapi parcasinda vurus olmali" kurali,
    cihazla hedefli kayitlar (seviye degismeden) + ayri cihaz test kumesi.
 """
-import csv, hashlib, zlib
+import csv, hashlib, sys, zlib
 from pathlib import Path
 import numpy as np, soundfile as sf, soxr
 from scipy.signal import lfilter
@@ -44,8 +44,10 @@ PENCERE, ADIM = FS, FS // 2       # v3 (kullanilan model): 1 sn. v4 (Deneme 2b, 
 SESSIZ_DB = 20          # en guclu pencereden bu kadar dusuk pencere "sessiz" sayilir
 TEPE_ARALIK = (-30, -10)
 HPF_HZ = 30             # v5: cihazla ayni yuksek geciren suzgec, esp/cihaz/hpf.h HPF_HZ ile AYNI olmali (0 = kapali)
-TASARIM = Path(__file__).resolve().parents[2]
-VERI = TASARIM / "Veri"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # python\ -> ortak yollar.py
+import yollar as Y
+TASARIM = Y.TASARIM
+VERI = Y.HAM                    # indirilen veri setleri (Veri/ham); uretilen parcalar Y.HAZIR
 # --- DENEME (26 Kasim 2026): bol siniflarda ortusmeyi kaldirarak dengeleme ---
 # v1 (Veri\hazir): butun siniflar 0,5 sn kaydirma -> arka plan alarmin ~6 kati.
 # v2 (Veri\hazir_v2): bol siniflar 1 sn kaydirma (ortusme yok), az siniflar 0,5 sn -> fark ~3 kat.
@@ -53,7 +55,7 @@ VERI = TASARIM / "Veri"
 SURUM = "hazir_v5"   # v5 hazirlaniyor (Dokuman v2.13); kullanilan model hazir_v3 ile egitildi.
 # v3/v4 notu:   # v4 icin: SURUM = "hazir_v4" ve PENCERE = 2 * FS (Deneme 2b; Dokuman v2.9: kullanilmiyor)
 ADIM_SINIF = {"arka_plan": FS, "kapi_calma": FS}   # digerleri ADIM (0,5 sn)
-CIKTI = VERI / SURUM
+CIKTI = Y.HAZIR / SURUM
 
 ESC50_SINIF = {
     "door_wood_knock": "kapi_calma",
@@ -90,7 +92,7 @@ def kaynaklari_topla():
         l.append((p, p.parent.name, anahtar, False))
     for p in sorted((VERI / "freesound_alarm").glob("*.mp3")):     # gercek alarm kayitlari
         l.append((p, "alarm", ALARM_AILE.get(p.stem, f"fs{p.stem}"), False))
-    for p in sorted((TASARIM / "Kayitlar" / "noise_floor").glob("*.wav")):
+    for p in sorted((Y.KAYIT_TANI / "noise_floor").glob("*.wav")):
         sinif = "kapi_calma" if "kapi_calma" in p.stem else "arka_plan"
         l.append((p, sinif, f"kendi_{p.stem}", True))
     return l

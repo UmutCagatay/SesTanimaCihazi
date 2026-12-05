@@ -1,7 +1,7 @@
 """Karar katmani simulasyonu (Dokuman v2.12, Bolum 5 - sureye dayali yukseltme).
 
-Girdi : Veri/test_tahminleri_model2.csv  (ei_test_tahminleri.py ciktisi; pencere olasiliklari)
-Cikti : ekrana + Olcumler/karar_simulasyonu_<surum>.txt
+Girdi : Olcumler/faz1_model/test_tahminleri_model2.csv  (ei_test_tahminleri.py ciktisi; pencere olasiliklari)
+Cikti : ekrana + Olcumler/faz1_model/karar_simulasyonu_<surum>.txt
 
 v2 (Dokuman v2.12): (1) kayitlarin onune DOLGU kadar sessiz pencere eklenir (cihaz surekli calisir;
 v1'de 8 pencere dolmadan blok sayilmiyordu -> ALARM yapay olarak gec ve ses sonrasi uzama gorunmuyordu),
@@ -31,9 +31,10 @@ N_YUKSELT = int(T_YUKSELT / ADIM) - (K_BLOK - K_ALGI)   # 14 pencere
 DOLGU = 10                     # kaydin onune eklenen sessiz pencere (v2)
 SINIF_ADIM = {"alarm": 0.5, "kapi_zili": 0.5, "arka_plan": 1.0, "kapi_calma": 1.0}
 
-KOK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-GIRDI = os.path.join(KOK, "Veri", "test_tahminleri_model2.csv")
-CIKTI = os.path.join(KOK, "Olcumler", f"karar_simulasyonu_{SURUM}.txt")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # python\ -> ortak yollar.py
+import yollar as Y
+GIRDI = str(Y.OLCUMLER / "faz1_model" / "test_tahminleri_model2.csv")
+CIKTI = str(Y.OLCUMLER / "faz1_model" / f"karar_simulasyonu_{SURUM}.txt")
 
 def wilson(k, n, z=1.96):
     if n == 0: return (0, 0)

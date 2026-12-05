@@ -1,18 +1,20 @@
 """FSD50K'dan secilen klipleri Freesound'dan (yuksek kaliteli on izleme, mp3) indirir.
 
 Kullanim:  python freesound_indir.py
-- API anahtari: C:\\Projeler\\Tasarim\\freesound_anahtar.txt (tek satir, depo DISINDA)
-- Cikti:      C:\\Projeler\\Tasarim\\Veri\\FSD50K_secim\\<sinif>\\<freesound_id>.mp3
-- Liste:      C:\\Projeler\\Tasarim\\Veri\\FSD50K_secim\\liste.csv
+- API anahtari: C:\\Projeler\\Tasarim\\anahtarlar\\freesound_anahtar.txt (tek satir, depo DISINDA)
+- Cikti:      C:\\Projeler\\Tasarim\\Veri\\ham\\FSD50K_secim\\<sinif>\\<freesound_id>.mp3
+- Liste:      C:\\Projeler\\Tasarim\\Veri\\ham\\FSD50K_secim\\liste.csv
 - Yarida kalirsa tekrar calistir: inmis dosyalari atlar.
 """
-import csv, json, time, urllib.request, urllib.error
+import csv, json, sys, time, urllib.request, urllib.error
 from pathlib import Path
 
-TASARIM = Path(__file__).resolve().parents[2]          # C:\Projeler\Tasarim
-FSD = TASARIM / "Veri" / "FSD50K"
-CIKTI = TASARIM / "Veri" / "FSD50K_secim"
-ANAHTAR = (TASARIM / "freesound_anahtar.txt").read_text(encoding="utf-8").strip()
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # python\ -> ortak yollar.py
+import yollar as Y
+TASARIM = Y.TASARIM
+FSD = Y.HAM / "FSD50K"
+CIKTI = Y.HAM / "FSD50K_secim"
+ANAHTAR = Y.anahtar("freesound_anahtar.txt")
 
 # sinif klasoru -> FSD50K etiketleri (ana etiketler + collection)
 SECIM = {

@@ -6,13 +6,15 @@ hazirla.py egitim/test ayrimini kaynak anahtariyla (fs<ID>) yapar -> ayni ID her
 duser. Bu tablo (1) ayni ID'nin birden cok sinifta olup olmadigini, (2) ID'nin hazirla.py'ye gore
 tarafini, (3) elle taraf degistirilen istisnalari gosterir.
 
-Kullanim: python freesound_id_tablosu.py   ->  Veri/freesound_id_tablosu.csv
+Kullanim: python freesound_id_tablosu.py   ->  Veri/kararlar/freesound_id_tablosu.csv
 """
-import csv, zlib, collections
+import csv, sys, zlib, collections
 from pathlib import Path
 
-TASARIM = Path(__file__).resolve().parents[2]
-VERI = TASARIM / "Veri"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # python\ -> ortak yollar.py
+import yollar as Y
+TASARIM = Y.TASARIM
+VERI = Y.HAM
 
 def taraf(fid):  # hazirla.py bolum() ile ayni (alarm disi siniflar)
     return "test" if zlib.crc32(f"fs{fid}".encode()) % 5 == 0 else "train"
@@ -30,11 +32,11 @@ def main():
         for r in csv.DictReader(f):
             kayit[r["freesound_id"]].append(("FSD50K_arka_plan", r["klasor"]))
     karar = {}
-    with open(VERI / "kapi_temizlik.csv", encoding="utf-8") as f:
+    with open(Y.KARARLAR / "kapi_temizlik.csv", encoding="utf-8") as f:
         for r in csv.DictReader(f):
             karar[r["freesound_id"]] = r["karar"]
     cakisma = []
-    with open(VERI / "freesound_id_tablosu.csv", "w", newline="", encoding="utf-8") as f:
+    with open(Y.KARARLAR / "freesound_id_tablosu.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["freesound_id", "kaynaklar", "siniflar", "taraf_hazirla", "kapi_temizlik_karari"])
         for fid in sorted(kayit, key=lambda x: int(x) if x.isdigit() else 0):

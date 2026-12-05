@@ -1,20 +1,22 @@
 """Freesound'da gercek duman/yangin alarmi kayitlarini arar ve indirir (yuksek kaliteli mp3 on izleme).
 
-Kullanim:  python freesound_ara.py            -> sadece arar; adaylari Veri\\freesound_alarm\\adaylar.csv'ye yazar
+Kullanim:  python freesound_ara.py            -> sadece arar; adaylari Veri\\ham\\freesound_alarm\\adaylar.csv'ye yazar
            python freesound_ara.py indir      -> bulunanlari indirir (once adaylar gozden gecirilir,
                                                  istenmeyenler DISLA_ID'ye eklenir)
 - Sinif tanimi (PROJE_DOKUMANI v2.2): normal dedektor alarmlarinin elektronik bip/tonlari
   (duman, gaz, CO). Can, siren, anons, efekt, pil-zayif "cik" sesi HARIC.
-- API anahtari: C:\\Projeler\\Tasarim\\freesound_anahtar.txt
-- Cikti: C:\\Projeler\\Tasarim\\Veri\\freesound_alarm\\<id>.mp3  + liste.csv
+- API anahtari: C:\\Projeler\\Tasarim\\anahtarlar\\freesound_anahtar.txt
+- Cikti: C:\\Projeler\\Tasarim\\Veri\\ham\\freesound_alarm\\<id>.mp3  + liste.csv
 - FSD50K_secim'de zaten olan kayitlar atlanir (ayni kaydi iki kez almayalim).
 """
 import csv, json, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
-TASARIM = Path(__file__).resolve().parents[2]
-CIKTI = TASARIM / "Veri" / "freesound_alarm"
-ANAHTAR = (TASARIM / "freesound_anahtar.txt").read_text(encoding="utf-8").strip()
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # python\ -> ortak yollar.py
+import yollar as Y
+TASARIM = Y.TASARIM
+CIKTI = Y.HAM / "freesound_alarm"
+ANAHTAR = Y.anahtar("freesound_anahtar.txt")
 
 # v2 (27 Kasim 2026): dedektor turleri + farkli diller (cesitlilik icin)
 ARAMALAR = ["smoke alarm", "smoke detector", "fire alarm beep", "smoke alarm beeping",
@@ -69,7 +71,7 @@ def api(url):
         return y.read()
 
 def ara():
-    mevcut = {p.stem for p in (TASARIM / "Veri" / "FSD50K_secim").glob("*/*.mp3")}
+    mevcut = {p.stem for p in (Y.HAM / "FSD50K_secim").glob("*/*.mp3")}
     eski = {p.stem for p in CIKTI.glob("*.mp3")}          # onceki aramadan inenler
     bulunan, elenen = {}, {}
     for q in ARAMALAR:

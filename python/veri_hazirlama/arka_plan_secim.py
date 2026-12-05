@@ -3,17 +3,19 @@
 Kural: klibin etiketlerinde (ana + ham "collection") hedef ses, zile/alarma benzeyen
 ses, tok ses ya da sarki/muzik etiketlerinden biri varsa klip alinmaz. Her siniftan
 sinirli sayida, rastgele (sabit tohum). Bir klip yalniz bir sinifa girer.
-Sizinti: Model2'de kullanilan FSD50K klipleri (FSD50K_secim/liste.csv), Freesound alarm
+Sizinti: Model2'de kullanilan FSD50K klipleri (Veri/ham/FSD50K_secim/liste.csv), Freesound alarm
 klipleri ve ESC-50'deki Freesound kayitlari disarida.
 
 Kullanim: python arka_plan_secim.py
-Cikti:    Veri/FSD50K_arka_plan/secim.csv  (indirme: arka_plan_indir.py)
+Cikti:    Veri/ham/FSD50K_arka_plan/secim.csv  (indirme: arka_plan_indir.py)
 """
-import csv, random
+import csv, random, sys
 from pathlib import Path
 
-TASARIM = Path(__file__).resolve().parents[2]
-VERI = TASARIM / "Veri"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # python\ -> ortak yollar.py
+import yollar as Y
+TASARIM = Y.TASARIM
+VERI = Y.HAM                      # indirilen veri setleri (Veri/ham)
 FSD = VERI / "FSD50K"
 CIKTI = VERI / "FSD50K_arka_plan"
 TOHUM = 2026
