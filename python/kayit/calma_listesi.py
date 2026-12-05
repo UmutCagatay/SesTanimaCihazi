@@ -28,7 +28,7 @@ Neden boyle:
    Test listesinde bu kisayolu OLCMEK icin, egitim listesinde KIRMAK icin. Kategoriler sirayla donulur
    (cesitlilik), ayni kaynak kayittan ikinci klip alinmaz.
 """
-import csv, sys, zlib
+import csv, re, sys, zlib
 from pathlib import Path
 import numpy as np, soundfile as sf, soxr
 from scipy.signal import chirp
@@ -129,6 +129,13 @@ def kapi_kelimeli():
         if r["kapi_kelimesi"].strip().lower() == "evet": s.add(r["id"])
     return s
 
+def temizlikte_cikan():
+    """Veri\\kararlar\\zil_temizlik.csv'de karar = cikar olan klipler (zil olmayan anons/uyari sesleri; 5 Aralik 2026).
+    Yalniz Faz 5 secimini etkiler; test ve deneme listeleri kaydedildigi icin degismez."""
+    yol = Y.KARARLAR / "zil_temizlik.csv"
+    if not yol.exists(): return set()
+    return {r["freesound_id"] for r in csv.DictReader(open(yol, encoding="utf-8")) if r["karar"] == "cikar"}
+
 def yukleyici_sayilari():
     """Freesound yukleyicisi (FSD50K_secim/liste.csv 'kullanici') ve sinif basina yukleyicinin klip sayisi (egitim + test).
     Ayni kisinin ayni siniftaki kayitlari cogu zaman ayni cihaz: ayni zilin perdesi degistirilmis kopyalari, ayni kapiya
@@ -141,6 +148,18 @@ def yukleyici_sayilari():
             u = yuk.get(p.stem)
             if u: say[(s, u)] = say.get((s, u), 0) + 1
     return yuk, say
+
+def turetilmis():
+    """Aciklamasina gore baska bir kayittan turetilmis klipler (remix, 'derived from', 'version of', 'mix of').
+    Yukleyici farkli olabilir (ornek: 273719 = 70102'nin remix'i, o da 87151'in kaynaginin) -> kardes kontrolu yakalamaz.
+    Kaynak: Veri\\kararlar\\etiket_kontrol.csv (zil) ve kapi_kontrol.csv (kapi). Dogrulamaya girmez (5 Aralik 2026)."""
+    kalip = re.compile(r"remix|derived|version of|mix of", re.I)
+    s = set()
+    for dosya, kimlik, aciklama in (("etiket_kontrol.csv", "freesound_id", "aciklama_ilk200"),
+                                    ("kapi_kontrol.csv", "id", "aciklama")):
+        for r in csv.DictReader(open(Y.KARARLAR / dosya, encoding="utf-8-sig"), delimiter=";"):
+            if kalip.search(r.get(aciklama, "")): s.add(r[kimlik])
+    return s
 
 def tek_kayitli(p, sinif, yuk_say):
     """Dogrulamaya yalniz bu sinifta TEK kaydi olan yukleyicinin klibi girer. ESC-50 klibinin yukleyicisi yerelde
@@ -194,9 +213,11 @@ def egitim_adaylari():
     """Egitim tarafi adaylar (sinif -> [(dosya, anahtar)], sabit sira). Kapi: yalniz gercek kapi klipleri
     (kapi temizliginde arka plana tasinan klipler kapi_kelimesi = HAYIR oldugu icin zaten disarida)."""
     kapi_ok = kapi_kelimeli()
+    cikan = temizlikte_cikan()
     ad = {s: [] for s in SIRA}
     for p, sinif, anahtar, kendi in H.kaynaklari_topla():
         if kendi or sinif not in ad or H.bolum(anahtar, sinif) != "train": continue
+        if sinif == "kapi_zili" and p.stem in cikan: continue          # zil olmayan klip (zil_temizlik.csv)
         if sinif == "kapi_calma" and "ESC-50" not in str(p) and p.stem not in kapi_ok: continue
         if sinif == "arka_plan" and "ESC-50" not in str(p): continue
         ad[sinif].append((p, anahtar))
@@ -209,11 +230,13 @@ def dogrulama_secimi(ad):
     deneme = {a for _, _, a, _ in sec("deneme")}
     d = {"alarm": [t for t in ad["alarm"] if t[1] in DOGRULAMA_ALARM]}
     yuk = yukleyici_sayilari()
+    turev = turetilmis()
     for s in ("kapi_zili", "kapi_calma"):
         d[s], gor = [], set()
         for p, a in ad[s]:
             if a in deneme or a in gor: continue
             if not tek_kayitli(p, s, yuk): continue      # kardes kaydi olabilen klip dogrulamaya girmez (5 Aralik 2026)
+            if p.stem in turev: continue                  # baska kayittan turetilmis (remix vb.) klip de girmez
             gor.add(a); d[s].append((p, a))
             if len(d[s]) == DOGRULAMA_SAYI[s]: break
     d["arka_plan"] = kategoriye_yay([t for t in ad["arka_plan"] if t[1] not in deneme], DOGRULAMA_SAYI["arka_plan"])
