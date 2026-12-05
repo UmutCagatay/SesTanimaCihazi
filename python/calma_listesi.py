@@ -1,8 +1,15 @@
 """Telefondan calinacak cihaz kayit listesi (Faz 3 - cihaz verisi, Dokuman v2.14).
 
-Kullanim:  python calma_listesi.py test      (Oturum 1: cihaz test kumesi)
+Kullanim:  python calma_listesi.py test      (Oturum 1: cihaz test kumesi - DEGISTIRME, test kaydi bununla alindi)
            python calma_listesi.py deneme    (uctan uca deneme: egitim tarafi, 2+2+2 klip)
-           python calma_listesi.py egitim    (Oturum 2 - secim sayilari Oturum 2 oncesi kesinlesir)
+           python calma_listesi.py <kume>    (Faz 5 egitim kaydi, asagida) | python calma_listesi.py hepsi (Faz 5 listelerinin hepsi)
+  Faz 5 (5 Aralik 2026, Dokuman v2.28):
+           egitim_yakin      laptoptan, ~70 cm (kaydet.py --cal)       egitim_uzak  telefondan, 2,5 m, 7/15
+           yuksek            telefon EN YUKSEK seste, 10-20 cm (egitim tarafi alarm + zil)
+           dogrulama         telefondan, ~70 cm, 10/15 (egitime GIRMEYEN klipler, Veri/dogrulama_klipleri.csv)
+           dogrulama_yuksek  dogrulama alarmlari, telefon en yuksek seste, 10-20 cm
+           cv_egitim_1 / cv_egitim_2   Common Voice E_telefon yarilari (1: laptop, 2: telefon)
+           cv_dogrulama      Common Voice D (telefon)      cv_test   Common Voice T (ek konusma testi, telefon, kullanicinin odasi)
 Cikti (depo DISI, kisisel):  Kayitlar\\calma_listeleri\\liste_<kume>.wav  (48 kHz, telefona atilir)
                              Kayitlar\\calma_listeleri\\liste_<kume>.csv  (zaman cizelgesi -> etiketle.py)
 
@@ -36,10 +43,27 @@ SECIM = {
     "test":   {"alarm": ("test", None, 20), "kapi_zili": ("test", None, 12), "kapi_calma": ("test", 10, 6),
                "arka_plan": ("test", 20, 5)},
     "deneme": {"alarm": ("train", 2, 12), "kapi_zili": ("train", 2, 8), "kapi_calma": ("train", 2, 5)},
-    # egitim: sayilar Oturum 2 oncesi kesinlesir (arka plan hedef seslerin toplamina yakin olmali)
-    "egitim": {"alarm": ("train", None, 20), "kapi_zili": ("train", 40, 12), "kapi_calma": ("train", 20, 6),
-               "arka_plan": ("train", 60, 5)},
 }
+# --- Faz 5 egitim kaydi (5 Aralik 2026) ---
+# Dogrulama klipleri: egitim tarafindan ayrilir, ne laptop/telefon egitim listesine ne hazirla.py v5'e girer
+# (Model3 secimi bunlarla yapilir; model sinavda calistigi soruyu gormesin). Alarm turlere gore elle
+# (Olcumler\alarm_spektrogram): 345497 T3 dedektor · 155006 surekli bip (~3 kHz) · aile_panel bina paneli
+# (uzun bip + tekrarli bip) · 124734 genis bantli T3. Sirenimsi alarm ayrilmadi: egitimde yalniz iki tane var
+# (792484, 245025), biri gidince egitimde neredeyse hic kalmaz (testte 404161 var).
+DOGRULAMA_ALARM = {"fs345497", "fs155006", "aile_panel", "fs124734"}
+DOGRULAMA_SAYI = {"kapi_zili": 8, "kapi_calma": 4, "arka_plan": 12}   # arka plan: ESC-50 her kategoriden 1
+DOGRULAMA_CSV = H.VERI / "dogrulama_klipleri.csv"
+EGITIM_SAYI = {"alarm": (None, 20), "kapi_zili": (40, 12), "kapi_calma": (20, 6), "arka_plan": (60, 5)}  # (adet, en_uzun sn)
+YUKSEK_SAYI = {"alarm": (8, 12), "kapi_zili": (8, 12)}           # kisa tutulur (kulak, ev); egitim tarafindan
+ESC50_KATEGORI = [k for k, v in H.ESC50_SINIF.items() if v == "arka_plan"]
+CV = H.VERI / "common_voice_tr"
+CV_KUME = {"cv_egitim_1": ("E_telefon", 0), "cv_egitim_2": ("E_telefon", 1), "cv_dogrulama": ("D", None), "cv_test": ("T", None)}
+CV_ARA_SN = 1.0           # konusma klipleri arasi (konusma hedef degil, olay olcumu yok)
+# Telefondan calinan listelerde basta 20 sn sessizlik (laptop listelerinde 10): kullanici kaydi baslatir, telefonda
+# CAL'a basar ve odadan cikar; ilk isaretten once olan her ses etiketlemede "disari" (olcume/egitime girmez).
+TELEFON = {"egitim_uzak", "yuksek", "dogrulama", "dogrulama_yuksek", "cv_egitim_2", "cv_dogrulama", "cv_test"}
+TELEFON_KURULUM_SN = 20.0
+FAZ5 = ["egitim_yakin", "egitim_uzak", "yuksek", "dogrulama", "dogrulama_yuksek"] + list(CV_KUME)
 SIRA = ["alarm", "kapi_zili", "kapi_calma", "arka_plan"]
 KURULUM_SN, ISARET_SONRA_SN, ARA_SN, SON_SN = 10.0, 4.0, 6.0, 5.0
 HEDEF_RMS_DB, TEPE_DB = -20.0, -1.0
@@ -113,6 +137,7 @@ def kategoriye_yay(l, adet):
     return sira
 
 def sec(kume):
+    if kume in FAZ5: return sec_faz5(kume)
     kapi_ok = kapi_kelimeli()
     adaylar = {s: [] for s in SIRA}
     for p, sinif, anahtar, kendi in H.kaynaklari_topla():
@@ -131,10 +156,98 @@ def sec(kume):
         secilen += [(s, p, a, en_uzun) for p, a in l]
     return secilen
 
+def egitim_adaylari():
+    """Egitim tarafi adaylar (sinif -> [(dosya, anahtar)], sabit sira). Kapi: yalniz gercek kapi klipleri
+    (kapi temizliginde arka plana tasinan klipler kapi_kelimesi = HAYIR oldugu icin zaten disarida)."""
+    kapi_ok = kapi_kelimeli()
+    ad = {s: [] for s in SIRA}
+    for p, sinif, anahtar, kendi in H.kaynaklari_topla():
+        if kendi or sinif not in ad or H.bolum(anahtar, sinif) != "train": continue
+        if sinif == "kapi_calma" and "ESC-50" not in str(p) and p.stem not in kapi_ok: continue
+        if sinif == "arka_plan" and "ESC-50" not in str(p): continue
+        ad[sinif].append((p, anahtar))
+    for s in ad: ad[s].sort(key=lambda t: zlib.crc32(t[0].name.encode()))
+    return ad
+
+def dogrulama_secimi(ad):
+    """Egitimden ayrilan dogrulama klipleri (sinif -> [(dosya, anahtar)]). liste_deneme'nin klipleri (dongu ve
+    hoparlor testinde calindi) secilmez. Sabit sira -> her calistirmada ayni secim."""
+    deneme = {a for _, _, a, _ in sec("deneme")}
+    d = {"alarm": [t for t in ad["alarm"] if t[1] in DOGRULAMA_ALARM]}
+    for s in ("kapi_zili", "kapi_calma"):
+        d[s], gor = [], set()
+        for p, a in ad[s]:
+            if a in deneme or a in gor: continue
+            gor.add(a); d[s].append((p, a))
+            if len(d[s]) == DOGRULAMA_SAYI[s]: break
+    d["arka_plan"] = kategoriye_yay([t for t in ad["arka_plan"] if t[1] not in deneme], DOGRULAMA_SAYI["arka_plan"])
+    with open(DOGRULAMA_CSV, "w", newline="", encoding="utf-8") as f:   # hazirla.py v5 bunu okuyup egitimden cikarir
+        w = csv.writer(f); w.writerow(["sinif", "anahtar", "dosya"])
+        for s in SIRA:
+            for p, a in d[s]: w.writerow([s, a, str(p.relative_to(H.VERI))])
+    return d
+
+def sec_faz5(kume):
+    ad = egitim_adaylari()
+    dog = dogrulama_secimi(ad)
+    if kume in ("dogrulama", "dogrulama_yuksek"):
+        siniflar = ["alarm"] if kume == "dogrulama_yuksek" else SIRA
+        return [(s, p, a, 20 if s == "alarm" else 12 if s == "kapi_zili" else 6 if s == "kapi_calma" else 5)
+                for s in siniflar for p, a in dog[s]]
+    disari = {a for s in dog for _, a in dog[s]}
+    kalan = {s: [t for t in ad[s] if t[1] not in disari] for s in SIRA}
+    if kume == "yuksek":
+        return [(s, p, a, YUKSEK_SAYI[s][1]) for s in YUKSEK_SAYI for p, a in kalan[s][:YUKSEK_SAYI[s][0]]]
+    yari = 0 if kume == "egitim_yakin" else 1
+    secilen = []
+    for s in SIRA:
+        adet, en_uzun = EGITIM_SAYI[s]
+        l = kategoriye_yay(kalan[s], adet) if s == "arka_plan" else kalan[s][:adet] if adet else kalan[s]
+        # sirayla iki yariya. Arka plan listesi kategorileri turlar halinde donuyor (12'li tur): her turda
+        # tek/cift degistirilir -> her yarida butun kategoriler olur (klavye, su dokme, supurge iki yarida da).
+        n = len({kategori for kategori in esc50_kategori().values()} & set(ESC50_KATEGORI)) if s == "arka_plan" else 0
+        secilen += [(s, p, a, en_uzun) for i, (p, a) in enumerate(l) if (i + (i // n if n else 0)) % 2 == yari]
+    return secilen
+
+def cv_listesi(kume):
+    """Common Voice konusma listesi: isaret sesi YOK (kayan ton egitimde arka plan sayilmasin; etiket
+    etiketle.py --arka-plan --kirp 10 ile, butun kayit arka plan). Basta 10 sn sessizlik, klipler arasi 1 sn."""
+    grup, yari = CV_KUME[kume]
+    sat_cv = sorted((r for r in csv.DictReader(open(CV / "secim.csv", encoding="utf-8")) if r["grup"] == grup),
+                    key=lambda r: r["dosya"])
+    if yari is not None: sat_cv = sat_cv[yari::2]
+    kur = TELEFON_KURULUM_SN if kume in TELEFON else KURULUM_SN
+    parca, sat, t = [np.zeros(int(kur * FS), np.float32)], [], kur
+    for i, r in enumerate(sat_cv, 1):
+        x, _ = hazirla_klip(H.oku_16k(CV / "secilen" / grup / r["dosya"]), 10)
+        sat.append(dict(no=i, sinif="konusma", bas=round(t, 4), bit=round(t + len(x) / FS, 4),
+                        kaynak=r["client_id"][:12], bolum=grup, dosya=r["dosya"], aktif=""))
+        parca += [x, np.zeros(int(CV_ARA_SN * FS), np.float32)]; t += len(x) / FS + CV_ARA_SN
+    parca.append(np.zeros(int(SON_SN * FS), np.float32)); t += SON_SN
+    return np.concatenate(parca), sat, t
+
+def yaz_liste(kume, y, sat, t):
+    y48 = soxr.resample(y, FS, FS_CIKIS, quality="HQ")
+    wav, cz = KLASOR / f"liste_{kume}.wav", KLASOR / f"liste_{kume}.csv"
+    sf.write(str(wav), np.clip(y48, -1, 1), FS_CIKIS, subtype="PCM_16")
+    with open(cz, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(sat[0])); w.writeheader(); w.writerows(sat)
+    print(f"{wav}\nToplam {t / 60:.1f} dk  ->  kaydet.py suresi en az {int(t + 30)} sn"
+          + ("   !!! 20 dk'yi asiyor (kaydet.py en fazla 1200 sn)" if t + 30 > 1200 else ""))
+
 def main():
     kume = sys.argv[1] if len(sys.argv) > 1 else ""
-    if kume not in SECIM: raise SystemExit("Kullanim: python calma_listesi.py test|deneme|egitim")
+    if kume == "hepsi":
+        for k in FAZ5:
+            print(f"--- {k}"); sys.argv[1:] = [k]; main()
+        return
+    if kume not in SECIM and kume not in FAZ5:
+        raise SystemExit("Kullanim: python calma_listesi.py test|deneme|hepsi|" + "|".join(FAZ5))
     KLASOR.mkdir(parents=True, exist_ok=True)
+    if kume in CV_KUME:
+        y, sat, t = cv_listesi(kume); yaz_liste(kume, y, sat, t)
+        print(f"  konusma {len(sat):3d} klip  {sum(r['bit'] - r['bas'] for r in sat):6.1f} sn ses")
+        return
     secilen = sec(kume)
     rng = np.random.default_rng(1)
     rng.shuffle(secilen)                      # siniflar karisik sirada (sabit tohum -> her seferinde ayni)
@@ -144,13 +257,14 @@ def main():
         nonlocal t
         parca.append(x); t += len(x) / FS
     def sessiz(sn): ekle(np.zeros(int(sn * FS), np.float32))
-    sessiz(KURULUM_SN)
+    sessiz(TELEFON_KURULUM_SN if kume in TELEFON else KURULUM_SN)
     m = isaret(); sat.append(dict(no=0, sinif="isaret", bas=t, bit=t + len(m) / FS, kaynak="baslangic", bolum="", dosya="", aktif="")); ekle(m)
     sessiz(ISARET_SONRA_SN)
     for i, (s, p, anahtar, en_uzun) in enumerate(secilen, 1):
         x, ara = hazirla_klip(H.oku_16k(p), en_uzun)
         sat.append(dict(no=i, sinif=s, bas=round(t, 4), bit=round(t + len(x) / FS, 4), kaynak=anahtar,
-                        bolum=SECIM[kume][s][0], dosya=str(p.relative_to(H.VERI)),
+                        bolum=SECIM[kume][s][0] if kume in SECIM else ("dogrulama" if kume.startswith("dogrulama") else "train"),
+                        dosya=str(p.relative_to(H.VERI)),
                         aktif="|".join(f"{a:.2f}-{b:.2f}" for a, b in ara)))
         ekle(x); sessiz(ARA_SN)
     m = isaret(); sat.append(dict(no=len(secilen) + 1, sinif="isaret", bas=round(t, 4), bit=round(t + len(m) / FS, 4), kaynak="bitis", bolum="", dosya="", aktif="")); ekle(m)

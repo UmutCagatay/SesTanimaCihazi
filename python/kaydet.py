@@ -3,6 +3,11 @@ import sys
 import time
 import wave
 
+try:
+    import winsound   # Windows'un kendi modulu (ek kurulum yok); --cal icin
+except ImportError:
+    winsound = None
+
 import serial
 
 PORT = "COM5"     # kendi portun
@@ -12,6 +17,38 @@ RATE = 16000
 BLOK = 512        # ESP kodundaki BLOK ile AYNI olmali (paket basina ornek)
 SYNC = b"\xAA\x55"  # ESP kodundaki paket baslangic isareti
 PAKET = BLOK * 2    # paketteki ses byte'i (16-bit = 2 byte/ornek)
+
+# --- laptoptan calma (5 Aralik 2026, Faz 5 egitim kaydi) ---
+# --cal <dosya.wav> verilirse liste LAPTOPUN hoparlorunden calinir: karttan ilk ses paketi geldigi an baslar
+# (kullanici laptopa dokunmaz, "8 sn icinde bas" adimi yok). Listenin basinda 10 sn sessizlik + isaret sesi
+# oldugu icin etiketle.py kaymayi yine isaretten bulur. Verilmezse eski yol: telefonda el ile CAL.
+# Ornek: python kaydet.py egitim_yakin 1150 oturum2_egitim --cal ..\..\Kayitlar\calma_listeleri\liste_egitim_yakin.wav
+CAL = None
+if "--cal" in sys.argv:
+    i = sys.argv.index("--cal")
+    if i + 1 >= len(sys.argv):
+        raise SystemExit("--cal'dan sonra calinacak wav dosyasi yazilmali.")
+    CAL = os.path.abspath(sys.argv[i + 1])
+    del sys.argv[i:i + 2]
+    if winsound is None:
+        raise SystemExit("--cal yalniz Windows'ta calisir (winsound).")
+    if not os.path.isfile(CAL):
+        raise SystemExit(f"Calinacak dosya yok: {CAL}")
+    with wave.open(CAL, "rb") as w:
+        CAL_SN = w.getnframes() / w.getframerate()
+
+# --- bekleme (5 Aralik 2026): --bekle SN -> Enter'dan SN sn sonra kayit (ve --cal ile laptop listesi) baslar;
+# kullanici Enter'a basip odadan cikabilir. Cikarken cikan sesler kayda girmez.
+BEKLE = 0.0
+if "--bekle" in sys.argv:
+    i = sys.argv.index("--bekle")
+    try:
+        BEKLE = float(sys.argv[i + 1])
+    except (IndexError, ValueError):
+        raise SystemExit("--bekle'den sonra saniye yazilmali, ornek: --bekle 60")
+    del sys.argv[i:i + 2]
+    if not 0 <= BEKLE <= 600:
+        raise SystemExit("--bekle 0-600 sn arasinda olmali.")
 
 # --- kayit klasoru ---
 # Ses kayitlari kisisel veridir ve depoya GIRMEZ: depo klasorunun DISINDA,
@@ -30,6 +67,7 @@ os.makedirs(KLASOR, exist_ok=True)
 # Etiketsiz kullanim: python kaydet.py             -> kayit_1.wav, kayit_2.wav ...
 # Sureli kullanim:    python kaydet.py sarj_takili 30  -> 30 sn kayit (varsayilan 5 sn)
 # Klasorlu kullanim:  python kaydet.py test_A1_yakin 758 oturum1_test -> Kayitlar/oturum1_test/kayit_test_A1_yakin.wav
+# Secenekler (sira onemsiz):  --cal <liste.wav> (laptoptan cal)  ·  --bekle <sn> (Enter'dan sonra bekle, sonra basla)
 etiket = sys.argv[1] if len(sys.argv) > 1 else ""
 if len(sys.argv) > 2:
     try:
@@ -38,6 +76,8 @@ if len(sys.argv) > 2:
         raise SystemExit("Sure sayi olmali, ornek: python kaydet.py sarj_takili 30")
     if not 0 < SANIYE <= 1200:
         raise SystemExit("Sure 0-1200 sn arasinda olmali (20 dk).")
+if CAL and CAL_SN > SANIYE - 2:
+    raise SystemExit(f"Liste {CAL_SN:.0f} sn, kayit {SANIYE:g} sn: kayit en az {int(CAL_SN) + 5} sn olmali.")
 if etiket:
     dosya = os.path.join(KLASOR, f"kayit_{etiket}.wav")
     if os.path.exists(dosya):
@@ -48,6 +88,13 @@ else:
         i += 1
     dosya = os.path.join(KLASOR, f"kayit_{i}.wav")
 
+if BEKLE:
+    print(f"{BEKLE:g} sn sonra kayit baslayacak -> {os.path.basename(dosya)}. Uzaklasabilirsin.")
+    kalan = BEKLE
+    while kalan > 0:
+        time.sleep(min(10, kalan)); kalan -= 10
+        if kalan > 0: print(f"  {kalan:g} sn")
+
 ser = serial.Serial(PORT, BAUD, timeout=1)
 # Alma tamponu 1 MB (~30 sn ses). 2 Aralik 2026: 12,6 dk'lik bir kayitta 1 paket (512 ornek = 32 ms) kayboldu.
 # Olasi sebep (dogrulanmadi): Windows suruculunun varsayilan tamponu kucuk; laptop bir an yavaslarsa (or. sessiz
@@ -56,7 +103,11 @@ if hasattr(ser, "set_buffer_size"):
     ser.set_buffer_size(rx_size=1 << 20)
 ser.reset_input_buffer()
 print(f"KAYIT BASLADI: {SANIYE:g} sn -> {dosya}")
-print("Calma listesi kaydiysa SIMDI telefonda CAL'a bas (listenin basinda 10 sn sessizlik var).")
+if CAL:
+    print(f"Liste LAPTOPTAN calinacak ({CAL_SN:.0f} sn): {os.path.basename(CAL)}")
+    print("Kontrol: Rahatsiz Etmeyin acik, sistem sesleri kapali, laptop sesi sabit (%50). Laptopa dokunma.")
+else:
+    print("Calma listesi kaydiysa SIMDI telefonda CAL'a bas (listenin basinda 10 sn sessizlik var).")
 print("Kayit bitene kadar ortami bozma (konusma, tiklama yok - kaydin bir parcasi degilse).")
 
 hedef = int(RATE * SANIYE) * 2
@@ -83,6 +134,9 @@ while len(ses) < hedef:
         if buf[k + 2 + PAKET:k + 4 + PAKET] == SYNC:
             if not ilk:
                 atlanan += k
+            elif CAL:
+                # ilk gecerli paket: kart akiyor -> listeyi baslat (arka planda, kayit dongusunu bekletmez)
+                winsound.PlaySound(CAL, winsound.SND_FILENAME | winsound.SND_ASYNC)
             ilk = False
             ses += buf[k + 2:k + 2 + PAKET]
             del buf[:k + 2 + PAKET]
@@ -90,6 +144,8 @@ while len(ses) < hedef:
             del buf[:k + 1]       # sahte isaret, bir byte ilerle
 
 ser.close()
+if CAL:
+    winsound.PlaySound(None, 0)   # liste hala caliyorsa durdur
 ses = ses[:hedef]
 
 with wave.open(dosya, "wb") as w:
