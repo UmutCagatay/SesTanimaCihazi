@@ -6,8 +6,9 @@ sadece adlariyla ve 80'erli gruplar halinde uploader'a verir.
 
 Kullanim:  python ei_yukle.py [klasor] [anahtar_dosyasi]
            varsayilan: hazir_v3  ei_anahtar_model2.txt   (SesTanima-Model2 projesi, 3 sinif + arka plan)
+           Model3:     python ei_yukle.py hazir_v5 ei_anahtar_model3.txt   (SesTanima-Model3)
            eski proje: python ei_yukle.py hazir_v2 ei_anahtar.txt (klasor Veri/hazir/, anahtar anahtarlar/)  (SesTanima-Model1)
-- Proje API anahtari: C:\\Projeler\\Tasarim\\<anahtar_dosyasi> (tek satir, depo DISINDA)
+- Proje API anahtari: C:\\Projeler\\Tasarim\\anahtarlar\\<anahtar_dosyasi> (tek satir, depo DISINDA)
   (Studio -> proje -> Dashboard -> Keys). Anahtar hangi projeninse oraya yuklenir.
 - Etiket dosya adinin ilk kismindan okunur (alarm.xxx.wav -> alarm).
 - Yarida kalirsa tekrar calistir: uploader ayni dosyayi ikinci kez yuklemez.
