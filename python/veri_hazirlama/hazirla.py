@@ -46,6 +46,14 @@ v5.1 (Faz 6, 9 Aralik 2026; Model3 = Studio'da hazir_v5 eksi bu 85 parca). Cikti
    (ozellik basina ortalama mutlak fark <= 0,0053) -> model icin sessiz odadan ayirt edilemez; iki etiketle
    (arka plan + agirlikli zil) ogretilince sessizlikte yanlis zil uyarisi veriyordu. Olcum Edge Impulse Studio
    API'siyle yapildi (Olcumler\faz6_teshis\); liste burada sabit karar olarak okunur.
+
+v5.2 (Faz 6b, 9 Aralik 2026 aksam). Cikti hazir_v5_2 = hazir_v5_1 + yeni parcalar (eski parcalar birebir ayni kalir,
+ Studio'ya yalniz yeniler yuklenir). Neden: Model3 testte laptop fanini (3,1-3,7 kHz islik) kapi zili sandi.
+ - Yeni egitim kayitlari (Kayitlar\egitim\kayit_fan_*.wav, kayit_nefes.wav) arka plan: kod degismedi (klasor zaten okunuyor).
+ - FAN EK KOPYASI: egitim tarafi internet alarm/zil penceresi karistirmaya uygunsa (kaplama >= %80) ve temiz kalan
+   yaridaysa (cift numara), ayrica fan'li bir kopyasi yazilir: <ad>.fan.wav. Temiz hali yerinde kalir. Fan kesiti
+   egitim fan kayitlarindan (bas/son 5 sn haric, 30 Hz suzgecli), hedef 5-15 dB baskin. Yalniz arka plana eklenen fan
+   "islik = arka plan" ogretip fan acikken calan zili kacirtabilirdi. Kendi kayitlara karistirma yok (eski kural).
 """
 import argparse, csv, re, subprocess, sys, zlib
 from collections import namedtuple
@@ -65,7 +73,7 @@ VERI = Y.HAM                    # indirilen veri setleri (Veri/ham); uretilen pa
 # v1 (Veri\hazir): butun siniflar 0,5 sn kaydirma -> arka plan alarmin ~6 kati.
 # v2 (Veri\hazir_v2): bol siniflar 1 sn kaydirma (ortusme yok), az siniflar 0,5 sn -> fark ~3 kat.
 # GERI DONUS: SURUM = "hazir" ve ADIM_SINIF = {} yap (v1 klasoru zaten duruyor).
-SURUM = "hazir_v5_1"   # v5.1 = Model3 (hazir_v5 eksi gorunmez parcalar); v5 Studio'ya yuklenen kume; Model2 hazir_v3 ile egitildi.
+SURUM = "hazir_v5_2"   # v5.2 = hazir_v5_1 + fan/nefes arka plani + fan ek kopyalari; v5.1 = Model3 (hazir_v5 eksi gorunmez parcalar); v5 Studio'ya yuklenen kume; Model2 hazir_v3 ile egitildi.
 # v3/v4 notu:   # v4 icin: SURUM = "hazir_v4" ve PENCERE = 2 * FS (Deneme 2b; Dokuman v2.9: kullanilmiyor)
 ADIM_SINIF = {"arka_plan": FS, "kapi_calma": FS}   # digerleri ADIM (0,5 sn)
 CIKTI = Y.HAZIR / SURUM
@@ -402,6 +410,49 @@ def karistir(parca, tur, havuz, rng):
         return y.astype(np.float32), (havuz_adi, g.yol.name, b, round(b / FS, 2), round(snr, 2))
     raise RuntimeError("uygun gurultu kesiti bulunamadi")
 
+# --- v5.2: fan ek kopyasi (Faz 6b) ---
+FAN_KAYIT_ON = "kayit_fan_"          # Kayitlar\egitim\kayit_fan_*.wav (yalniz egitim; test/dogrulama okunmaz)
+FAN_KIRP_SN = 5                      # etiketle.py --arka-plan ile ayni: bas/son 5 sn "disari"
+FAN_SNR = (5, 15)                    # hedef fandan bu kadar dB baskin (KARISIM_SNR["hedef"] ile ayni)
+
+def fan_havuzu():
+    """-> [(dosya adi, 30 Hz suzgecli sinyal, tepe pencere RMS)] egitim fan kayitlari, bas/son FAN_KIRP_SN atilmis."""
+    import soundfile as sf
+    from scipy.signal import lfilter
+    rms = lambda v: float(np.sqrt(np.mean(v ** 2))) + 1e-12
+    h = []
+    for p in sorted(Y.KAYIT_EGITIM.glob(FAN_KAYIT_ON + "*.wav")):
+        test_korumasi(p)
+        x, sr = sf.read(str(p), dtype="float32", always_2d=True)
+        if sr != FS: sys.exit(f"DUR: fan kaydi {FS} Hz degil: {p}")
+        x = x.mean(axis=1)
+        if HPF_HZ > 0: x = lfilter(*hpf_katsayi(HPF_HZ), x).astype(np.float32)
+        x = x[FAN_KIRP_SN * FS: len(x) - FAN_KIRP_SN * FS]
+        h.append((p.name, x, max(rms(x[b:b + PENCERE]) for b in range(0, len(x) - PENCERE + 1, ADIM))))
+    if not h: sys.exit("DUR: egitim fan kaydi bulunamadi")
+    return h
+
+def fan_kopyasi_mi(k, taraf, n, parca):
+    """Karistirmaya uygun ama temiz kalan (cift numarali) internet alarm/zil penceresi -> fan ek kopyasi."""
+    return (taraf == "train" and not k.kendi and k.sinif in KARISIM_SINIF and n % 2 == 0
+            and kaplama(parca) >= KARISIM_KAPLAMA)
+
+def fan_karistir(parca, havuz, rng):
+    """parca + rastgele fan kesiti (sessize yakin kesit atlanir), hedef FAN_SNR dB baskin -> (karisim, bilgi)."""
+    rms = lambda v: float(np.sqrt(np.mean(v ** 2))) + 1e-12
+    for _ in range(20):
+        sure = np.array([len(x) for _, x, _ in havuz], float)              # kayit suresiyle orantili secim (esit secim
+        ad, x, tepe_rms = havuz[rng.choice(len(havuz), p=sure / sure.sum())]  # 1 dk'lik tam guc kaydini %30'a cikariyordu)
+        b = int(rng.integers(0, len(x) - PENCERE + 1))
+        kesit = x[b:b + PENCERE]
+        if rms(kesit) < tepe_rms * 10 ** (-SESSIZ_DB / 20): continue
+        snr = rng.uniform(*FAN_SNR)
+        y = parca + kesit * (rms(parca) / rms(kesit)) * 10 ** (-snr / 20)
+        t = np.max(np.abs(y))
+        if t > 10 ** (-1 / 20): y = y / t * 10 ** (-1 / 20)                     # kirpma yerine -1 dBFS'e indir
+        return y.astype(np.float32), ("fan", ad, b + FAN_KIRP_SN * FS, round(b / FS + FAN_KIRP_SN, 2), round(snr, 2))
+    raise RuntimeError("uygun fan kesiti bulunamadi")
+
 def main(deneme=False):
     """v5 uretimi. deneme=True: her kaynak grubundan ilk DENEME_N dosya -> Olcumler\\faz6_v5\\deneme_uretim
     (kontrol icin; hazir_v5'e dokunmaz). Cikti: train\\, test\\, ozet.csv, atilan.csv, karisim.csv."""
@@ -419,6 +470,8 @@ def main(deneme=False):
             if sayac[k.grup] <= DENEME_N or (k.kendi and k.yol.stem in DENEME_KENDI): secilen.append(k)
         kaynaklar = secilen
     havuz = gurultu_havuzu(kaynaklari_topla()[0])          # deneme kipinde de butun havuz
+    fan = fan_havuzu()                                    # v5.2
+    print("Fan havuzu:", ", ".join(f"{a} {len(x) / FS:.0f} sn" for a, x, _ in fan), flush=True)
     print("Kaynak dosya:", len(kaynaklar), "| gurultu havuzu: konusma", len(havuz["konusma"]), "ev", len(havuz["ev"]), flush=True)
     ozet, atilan, hatalar, karisim = {}, {}, [], []
     gorunmez = {r["dosya"] + ".wav" for r in _karar_oku("gorunmez_parcalar.csv") if r["karar"] == "cikar"}   # v5.1
@@ -439,6 +492,11 @@ def main(deneme=False):
                 for n, parca in parcalar:
                     ad = f"{k.sinif}.{k.anahtar}_{k.yol.stem}.{n:03d}.wav"
                     tur = karisir_mi(k, taraf, n, parca)
+                    if not tur and fan_kopyasi_mi(k, taraf, n, parca) and ad not in gorunmez:   # v5.2: ek kopya
+                        ad_f = ad[:-4] + ".fan.wav"
+                        parca_f, bilgi = fan_karistir(parca, fan, np.random.default_rng(zlib.crc32(ad_f.encode())))
+                        karisim.append([ad_f, k.sinif, *bilgi])
+                        yaz(k.sinif, taraf, "fan ek kopyasi (v5.2)", ad_f, parca_f)
                     if tur:
                         parca, bilgi = karistir(parca, tur, havuz, np.random.default_rng(zlib.crc32(ad.encode())))
                         karisim.append([ad, k.sinif, *bilgi])
