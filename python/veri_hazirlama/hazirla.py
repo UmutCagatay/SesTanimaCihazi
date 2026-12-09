@@ -39,6 +39,13 @@ v5 (Faz 6, 8 Aralik 2026, Dokuman v2.35 Bolum 8 "toplu liste"). Cikti hazir_v5 (
  - Karistirma (yalniz egitim tarafi, yerine gecer): alarm/zil + konusma ya da ev sesi (5-15 dB), Common Voice + ev sesi
    (0-10 dB). Ayrinti asagida "Karistirmalar".
  - 16 bite yazilinca sifira donen (dijital sessiz) pencereler atilir (arka plan dahil).
+
+v5.1 (Faz 6, 9 Aralik 2026; Model3 = Studio'da hazir_v5 eksi bu 85 parca). Cikti hazir_v5_1 (= hazir_v5 eksi 85 parca).
+ - "Gorunmez parcalar" yazilmaz: Veri\kararlar\gorunmez_parcalar.csv (85 egitim hedef parcasi: kendi 40, internet 45).
+   Olcut: parcanin MFE ozellikleri (noise floor -60 dB) sessiz oda sablonuna, sessiz parcalarin en uzagi kadar yakin
+   (ozellik basina ortalama mutlak fark <= 0,0053) -> model icin sessiz odadan ayirt edilemez; iki etiketle
+   (arka plan + agirlikli zil) ogretilince sessizlikte yanlis zil uyarisi veriyordu. Olcum Edge Impulse Studio
+   API'siyle yapildi (Olcumler\faz6_teshis\); liste burada sabit karar olarak okunur.
 """
 import argparse, csv, re, subprocess, sys, zlib
 from collections import namedtuple
@@ -58,7 +65,7 @@ VERI = Y.HAM                    # indirilen veri setleri (Veri/ham); uretilen pa
 # v1 (Veri\hazir): butun siniflar 0,5 sn kaydirma -> arka plan alarmin ~6 kati.
 # v2 (Veri\hazir_v2): bol siniflar 1 sn kaydirma (ortusme yok), az siniflar 0,5 sn -> fark ~3 kat.
 # GERI DONUS: SURUM = "hazir" ve ADIM_SINIF = {} yap (v1 klasoru zaten duruyor).
-SURUM = "hazir_v5"   # v5 = Model3 (Dokuman v2.35); Model2 hazir_v3 ile egitildi.
+SURUM = "hazir_v5_1"   # v5.1 = Model3 (hazir_v5 eksi gorunmez parcalar); v5 Studio'ya yuklenen kume; Model2 hazir_v3 ile egitildi.
 # v3/v4 notu:   # v4 icin: SURUM = "hazir_v4" ve PENCERE = 2 * FS (Deneme 2b; Dokuman v2.9: kullanilmiyor)
 ADIM_SINIF = {"arka_plan": FS, "kapi_calma": FS}   # digerleri ADIM (0,5 sn)
 CIKTI = Y.HAZIR / SURUM
@@ -414,7 +421,11 @@ def main(deneme=False):
     havuz = gurultu_havuzu(kaynaklari_topla()[0])          # deneme kipinde de butun havuz
     print("Kaynak dosya:", len(kaynaklar), "| gurultu havuzu: konusma", len(havuz["konusma"]), "ev", len(havuz["ev"]), flush=True)
     ozet, atilan, hatalar, karisim = {}, {}, [], []
+    gorunmez = {r["dosya"] + ".wav" for r in _karar_oku("gorunmez_parcalar.csv") if r["karar"] == "cikar"}   # v5.1
     def yaz(sinif, taraf, grup, ad, parca):
+        if taraf == "train" and ad in gorunmez:
+            atilan[(sinif, "gorunmez parca (v5.1)")] = atilan.get((sinif, "gorunmez parca (v5.1)"), 0) + 1
+            return
         sf.write(str(cikti / taraf / ad), parca, FS, subtype="PCM_16")
         ozet[(sinif, taraf, grup)] = ozet.get((sinif, taraf, grup), 0) + 1
     for i, k in enumerate(kaynaklar, 1):
