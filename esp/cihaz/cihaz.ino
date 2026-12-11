@@ -1,5 +1,5 @@
 // Faz 2 cihaz yazilimi (canli_test_2b iskeletinden)
-// Model: SesTanima-Model2, impulse 1 (temel, 1 sn), int8
+// Model: SesTanima-Model3b, impulse 9 (Model3b-v52-tohum22, 1 sn), int8 (Faz 7; once Model2 impulse 1)
 // Adim 2: karar kurali (karar.h) -> seri ciktida ">>> UYARI / ALARM! / BITTI" satirlari
 // v2.13: kayit zincirinden sonra yuksek geciren suzgec (hpf.h; v2.17: 30 Hz, once 100 Hz)
 // v2.24 (Faz 4): uyari cikislari - titresim motoru (GPIO21) + OLED (SDA 8 / SCL 9)
@@ -27,7 +27,7 @@
 // (Kontrast denendi: bu panelde 1-207 arasi gorunur fark yok, 0 = sonuk -> kutuphanenin varsayilani kullanilir.)
 //   baska bir sey             : ciktiya ayirici etiket satiri ("----- ... -----")
 
-#include <SesTanima-Model2_inferencing.h>
+#include <SesTanima-Model3b_inferencing.h>
 #include <ESP_I2S.h>
 #include <Wire.h>
 #include <Adafruit_GFX.h>       // Adafruit GFX 2.0.0
@@ -179,7 +179,7 @@ void setup() {
   Serial.begin(115200);
   delay(500);
   Serial.println();
-  Serial.println("=== Faz 4 / cihaz: Model2 temel, W = 1 sn, S = 0.5 sn, titresim + OLED ===");
+  Serial.println("=== Faz 7 / cihaz: Model3b tohum 22, W = 1 sn, S = 0.5 sn, titresim + OLED ===");
 
   // OLED: acilista 1 sn "HAZIR", sonra kapali (yalniz uyari aninda acilir)
   Wire.begin(OLED_SDA, OLED_SCL);
