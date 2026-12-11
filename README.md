@@ -4,10 +4,11 @@
 kapı zili, kapı çalma) ESP32-S3 üzerinde, internete bağlanmadan tanıyıp
 titreşim + LED/OLED ile uyaran gömülü Edge AI (TinyML) cihazı. Lisans tasarım tezi.
 
-> Durum: geliştirme aşamasında. Model (3 sınıf + arka plan, 1 sn pencere) kartta çalışıyor;
-> üstünde süreye dayalı bir karar katmanı var: ses duyulunca titreşim + ekranda sesin adı,
-> ses ~8 sn sürerse ekranda "ALARM!" (alarm zilden farklı olarak susmaz). Ekran ve titreşim
-> yalnız uyarı anında çalışır. Sırada: cihazın kendi mikrofonuyla toplanan veriyle yeniden eğitim.
+> Durum: prototip düzenek tamamlandı (Aralık 2026). Model (3 sınıf + arka plan, 1 sn pencere, int8)
+> hazır veri setleri ve cihazın kendi mikrofonuyla alınan kayıtlarla eğitildi, kartta çalışıyor.
+> Üstünde süreye dayalı bir karar katmanı var: ses duyulunca titreşim + ekranda sesin adı,
+> tonlu ses ~8 sn sürerse ekranda "ALARM!" (alarm zilden farklı olarak susmaz). Ekran ve titreşim
+> yalnız uyarı anında çalışır.
 
 ## Donanım
 - ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB PSRAM)
@@ -77,3 +78,8 @@ ESP32-S3'te ESP-NN hızlandırması sinir ağı çıktısını bozuyordu. Kütü
 ## Depoda bilerek olmayanlar
 Ses kayıtları ve veri setleri (kişisel veri / büyük), API anahtarları,
 Edge Impulse `.zip` çıktıları (yeniden üretilebilir).
+
+## Lisans
+Bu depodaki kod MIT lisansıyla paylaşılır (`LICENSE`). İstisna: `esp/static_buffer/static_buffer.ino`
+Edge Impulse'un örnek kodudur ve kendi Apache 2.0 lisans başlığını taşır. Edge Impulse SDK'sı ve
+kullanılan veri setleri depoda yoktur; kendi lisanslarına tabidir.
