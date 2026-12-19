@@ -4,7 +4,7 @@
 #   .venv\Scripts\activate
 #   pip install -r python\requirements.txt
 pyserial>=3.5      # kaydet.py (karttan UART ile ses kaydi)
-numpy>=1.24        # alarm_uret.py, hazirla.py
+numpy>=1.24        # hazirla.py
 soundfile>=0.12    # hazirla.py (wav/mp3 okuma-yazma)
 soxr>=0.3          # hazirla.py (16 kHz'e dogru suzgecle donusum)
-scipy>=1.10        # hazirla.py v5 (100 Hz yuksek geciren suzgec, lfilter)
+scipy>=1.10        # hazirla.py v5 (30 Hz yuksek geciren suzgec, lfilter)
