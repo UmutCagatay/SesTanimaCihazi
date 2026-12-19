@@ -1,4 +1,6 @@
-# Ses Tanıyan Cihaz
+# SesTanimaCihazi
+
+**İşitme Engelli Bireyler İçin Gömülü Yapay Zekâ Tabanlı Ev Sesi Tanıma ve Uyarı Cihazı**
 
 İşitme engelli ve ağır işiten bireyler için evdeki kritik sesleri (**alarm**, **kapı zili**, **kapı çalma**)
 tanıyıp kullanıcıyı **titreşim** ve **OLED ekranda sesin adıyla** uyaran gömülü yapay zekâ (TinyML) cihazı.
